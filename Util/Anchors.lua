@@ -53,6 +53,75 @@ Anchors.targets = {
   { key = "UtilityCooldownViewer", label = "Utility Cooldowns", resolver = function() return _G.UtilityCooldownViewer end },
 }
 
+-- 12.2: Blizzard re-lays out Cooldown Manager viewers in combat (e.g. on
+-- Incarnation), moving them off a UI addon's custom position. Regions anchored
+-- to a viewer anchor to a PopAuras-owned proxy instead: it tracks the viewer
+-- out of combat and is pinned to the viewer's pre-combat rect in combat.
+-- Gated on secret tags so 12.1 keeps anchoring to the viewer directly.
+local CDM_VIEWER_KEYS = {
+  BuffIconCooldownViewer = true,
+  BuffBarCooldownViewer = true,
+  EssentialCooldownViewer = true,
+  UtilityCooldownViewer = true,
+}
+local USE_VIEWER_PROXY = ns.SafeValues ~= nil and ns.SafeValues.HasSecretTags == true
+local viewerProxies = {}
+local proxyEventFrame
+local proxyInCombat = false
+
+local function FollowViewer(proxy)
+  proxy:ClearAllPoints()
+  proxy:SetAllPoints(proxy.viewer)
+end
+
+local function FreezeProxy(proxy)
+  local Safe = ns.SafeValues
+  local left, bottom, width, height = proxy:GetRect()
+  left, bottom = Safe:Number(left), Safe:Number(bottom)
+  width, height = Safe:Number(width), Safe:Number(height)
+  if not (left and bottom and width and height) then
+    return -- unreadable: keep following the viewer (pre-existing behavior)
+  end
+  proxy:ClearAllPoints()
+  proxy:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, bottom)
+  proxy:SetSize(width, height)
+end
+
+local function OnProxyCombatEvent(_, event)
+  proxyInCombat = event == "PLAYER_REGEN_DISABLED"
+  for _, proxy in pairs(viewerProxies) do
+    if proxyInCombat then FreezeProxy(proxy) else FollowViewer(proxy) end
+  end
+end
+
+local function GetViewerProxy(key, viewer)
+  local proxy = viewerProxies[key]
+  if proxy and proxy.viewer == viewer then
+    return proxy
+  end
+  if not proxy then
+    proxy = CreateFrame("Frame", nil, UIParent)
+    if proxy.SetParentKey then
+      proxy:SetParentKey("PopAurasViewerAnchor_" .. key)
+    end
+    proxy:EnableMouse(false)
+    viewerProxies[key] = proxy
+  end
+  if not proxyEventFrame then
+    proxyEventFrame = CreateFrame("Frame")
+    proxyEventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
+    proxyEventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    proxyEventFrame:SetScript("OnEvent", OnProxyCombatEvent)
+    proxyInCombat = InCombatLockdown ~= nil and InCombatLockdown() == true
+  end
+  proxy.viewer = viewer
+  FollowViewer(proxy)
+  if proxyInCombat then
+    FreezeProxy(proxy)
+  end
+  return proxy
+end
+
 function Anchors.Resolve(anchorTarget)
   if anchorTarget == nil or anchorTarget == "" or anchorTarget == "UIParent" then
     return UIParent
@@ -69,6 +138,9 @@ function Anchors.Resolve(anchorTarget)
     if entry.key == anchorTarget then
       local resolved = entry.resolver and entry.resolver() or nil
       if resolved then
+        if USE_VIEWER_PROXY and CDM_VIEWER_KEYS[anchorTarget] then
+          return GetViewerProxy(anchorTarget, resolved)
+        end
         return resolved
       end
       break

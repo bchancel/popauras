@@ -19,6 +19,11 @@ local function ProfileFinish(bucket, startedAt)
 end
 
 local function IsDemanded()
+  -- 12.2+ forbids addon code from touching spell activation overlays and
+  -- action button spell alerts. Calling ActionButton_HideOverlayGlow taints
+  -- Blizzard's alert frames, and Blizzard's own later HideAlert then fails
+  -- with "Attempt to access forbidden object". Disable suppression there.
+  if ns.SafeValues and ns.SafeValues.HasSecretTags then return false end
   return not ns.FeatureInventory
     or not ns.FeatureInventory.IsRequired
     or ns.FeatureInventory:IsRequired("needsSpellAlerts")
@@ -322,6 +327,7 @@ function Manager:ScheduleSync()
 end
 
 function Manager:EnsureActive(force)
+  if ns.SafeValues and ns.SafeValues.HasSecretTags then return false end
   if self.active then return true end
   if force ~= true and not IsDemanded() then return false end
   self.suppressedSpellIDs = self.suppressedSpellIDs or {}

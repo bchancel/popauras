@@ -1,3 +1,10 @@
+# v12.2.0
+- Added support for 12.2.0
+  - Cooldown and DoT bars now work with the new aura and cooldown timers
+  - DoTs update properly when changing targets
+  - Group anchors now work when the Cooldown Manager re-arranges itself
+- Disabled Hide Blizzard Spell Alert in 12.2 because of Blizzard restrictions
+
 # v12.1.13
 - Redesigned the options window with a single teal accent, flat setting rows, rounded switches, and slimmer scrollbars.
 - The aura list now shows each aura's icon. A single actions button (or right-click) moves, duplicates, groups, ungroups, or deletes an aura, and a grip shows that rows can be dragged.

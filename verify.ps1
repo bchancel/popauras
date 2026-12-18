@@ -40,9 +40,9 @@ if ($tocText -notmatch '(?m)^## Interface:\s*120100,\s*120107,\s*120200\s*$' -or
     $optionsTocText -notmatch '(?m)^## Interface:\s*120100,\s*120107,\s*120200\s*$') {
     throw "Core and options TOCs must target interfaces 120100, 120107 and 120200"
 }
-if ($tocText -notmatch '(?m)^## Version:\s*12\.2\.0-1\s*$' -or
-    $optionsTocText -notmatch '(?m)^## Version:\s*12\.2\.0-1\s*$') {
-    throw "Core and options metadata are not aligned to release 12.2.0-1"
+if ($tocText -notmatch '(?m)^## Version:\s*12\.2\.0\s*$' -or
+    $optionsTocText -notmatch '(?m)^## Version:\s*12\.2\.0\s*$') {
+    throw "Core and options metadata are not aligned to release 12.2.0"
 }
 if ($optionsTocText -notmatch '(?m)^## LoadOnDemand:\s*1\s*$' -or
     $optionsTocText -notmatch '(?m)^## Dependencies:\s*PopAuras\s*$') {
