@@ -144,14 +144,16 @@ function provider:WatchCooldownFrame(cooldown)
     or type(cooldown.SetUseAuraDisplayTime) ~= "function" then
     return
   end
-  cooldown._popAurasTrinketWatch = true
-  hooksecurefunc(cooldown, "SetUseAuraDisplayTime", function(owner, useAuraDisplayTime)
+  -- CDM cooldown frames can be inaccessible on 12.2+ while cooldowns are
+  -- secret; only mark the frame watched once the hook actually installs.
+  local hooked = ns.SafeValues:Hook(cooldown, "SetUseAuraDisplayTime", function(owner, useAuraDisplayTime)
     local active = SafeBoolean(useAuraDisplayTime)
     if active ~= nil then
       provider.cooldownAuraDisplayState[owner] = active
     end
     provider:ScheduleRefresh()
   end)
+  if hooked then cooldown._popAurasTrinketWatch = true end
 end
 
 local function AddUniqueSpellID(target, seen, value)

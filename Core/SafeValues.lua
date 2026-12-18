@@ -9,6 +9,21 @@ function SafeValues:IsSecret(value)
   return issecretvalue ~= nil and issecretvalue(value) == true
 end
 
+-- 12.2 introduced secret tags (hassecrettag). On those clients tainted code
+-- may no longer pass untagged secrets (aura/cooldown timing) to
+-- StatusBar:SetValue/SetMinMaxValues, and Cooldown Manager frames may be
+-- inaccessible while auras or cooldowns are secret. Presentation code uses
+-- this flag to prefer Blizzard duration objects over mirrored bar values.
+SafeValues.HasSecretTags = type(hassecrettag) == "function"
+
+-- hooksecurefunc errors on a forbidden/inaccessible target. Report failure
+-- instead of raising so callers can fall back to another presentation source.
+function SafeValues:Hook(target, methodName, hook)
+  if type(hooksecurefunc) ~= "function" or target == nil then return false end
+  local ok = pcall(hooksecurefunc, target, methodName, hook)
+  return ok == true
+end
+
 function SafeValues:Number(value)
   if self:IsSecret(value) or value == nil then
     return nil

@@ -1,8 +1,8 @@
-## Interface: 120100, 120107
+## Interface: 120100, 120107, 120200
 ## Title: PopAuras Options
 ## Notes: Load-on-demand configuration editor for PopAuras
 ## Author: Popabeast-Sargeras
-## Version: 12.1.13
+## Version: 12.2.0-1
 ## Dependencies: PopAuras
 ## LoadOnDemand: 1
 

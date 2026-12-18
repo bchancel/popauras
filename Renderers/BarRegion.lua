@@ -330,6 +330,13 @@ function BarRegion:GetCDMActiveDurationTimer(state)
 end
 
 function BarRegion:BindActiveDurationSource(state, aura)
+  -- This is only the fallback used when no CDM duration object is available.
+  -- On 12.2+ mirrored secret bar values are rejected by StatusBar setters, so
+  -- the bar would freeze; keep normal cooldown presentation instead.
+  if Safe.HasSecretTags then
+    self.activeDurationCDMMode = false
+    return false
+  end
   local manager = ns.CooldownManager
   local source, cooldownID
   if manager and manager.FindAuraDisplaySource and type(state.activeBuffSpellIDs) == "table" then
@@ -369,23 +376,28 @@ function BarRegion:BindActiveDurationSource(state, aura)
     if okDuration then self.activeDurationSourceDuration = duration end
   end
 
-  hooksecurefunc(source, "SetIsActive", function(owner)
+  local hookedActive = Safe:Hook(source, "SetIsActive", function(owner)
     if self:IsCurrentActiveDurationSource(owner, cooldownID, token) and ns.runtime then
       ns.runtime:RefreshAura(aura.id)
     end
   end)
-  hooksecurefunc(sourceBar, "SetMinMaxValues", function(_, minimum, maximum)
+  if not hookedActive then
+    self.activeDurationSourceBar = nil
+    self.activeDurationSourceDuration = nil
+    return false
+  end
+  Safe:Hook(sourceBar, "SetMinMaxValues", function(_, minimum, maximum)
     if self:IsCurrentActiveDurationSource(source, cooldownID, token) then
       pcall(self.bar.SetMinMaxValues, self.bar, minimum, maximum)
     end
   end)
-  hooksecurefunc(sourceBar, "SetValue", function(_, value)
+  Safe:Hook(sourceBar, "SetValue", function(_, value)
     if self:IsCurrentActiveDurationSource(source, cooldownID, token) then
       pcall(self.bar.SetValue, self.bar, value)
     end
   end)
   if self.activeDurationSourceDuration then
-    hooksecurefunc(self.activeDurationSourceDuration, "SetText", function(_, text)
+    Safe:Hook(self.activeDurationSourceDuration, "SetText", function(_, text)
       if self:IsCurrentActiveDurationSource(source, cooldownID, token) then
         self.timerText:SetText(text)
       end

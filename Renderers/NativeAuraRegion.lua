@@ -10,7 +10,9 @@ local Region = {}
 ns.renderers.NativeAuraRegion = Region
 
 local EMPTY = {}
-local EMPTY_CANDIDATE_FILTERS = { includeSpellIDs = {} }
+-- 12.2 custom aura buttons keep inbound options without deep-copying them,
+-- so every slot gets its own empty filter table instead of a shared one.
+local function EmptyCandidateFilters() return { includeSpellIDs = {} } end
 local decimalFormatters = {}
 
 local function GetDecimalFormatter(decimals)
@@ -291,7 +293,7 @@ function Region:SetNativeSuppressed(suppressed)
       -- enough to apply a match-nothing filter and let Blizzard clear the
       -- assignment, then disable event processing.
       self:SetNativeEnabled(true)
-      self.container:SetAuraSlotCandidateFilters("popauras", EMPTY_CANDIDATE_FILTERS)
+      self.container:SetAuraSlotCandidateFilters("popauras", EmptyCandidateFilters())
       self.nativeSuppressed = true
     end
     self:SetNativeEnabled(false)
@@ -340,6 +342,17 @@ function Region:ClearCDMTimer()
   self.fallback.bar:SetValue(0)
 end
 
+-- A duration object keeps driving the bar, swipe and timer text on its own
+-- until replaced. When the CDM source stops presenting an active aura for our
+-- unit (target swap, expiry, unit mismatch) the previous target's countdown
+-- must be stopped explicitly; mirrored 12.1 bars were reset by CDM itself.
+function Region:ClearCDMDurationPresentation()
+  if self.cdmDurationDriven ~= true or not ns.SafeValues.HasSecretTags then return end
+  self.cdmDurationDriven = false
+  self:ClearCDMTimer()
+  self.fallback.timerText:SetText("")
+end
+
 function Region:SyncCDMDuration(source)
   self.cdmDurationStatus = "duration-api-unavailable"
   if type(source.GetAuraSpellInstanceID) ~= "function"
@@ -358,7 +371,7 @@ function Region:SyncCDMDuration(source)
   -- Keep the opaque object entirely on the presentation path. Blizzard drives
   -- the bar, swipe, and text; addon Lua never reads its restricted timing.
   local display = self.currentAura.display or {}
-  if not self.cdmSourceBar then
+  if not self.cdmSourceBar or ns.SafeValues.HasSecretTags then
     local interpolation = Enum.StatusBarInterpolation.Immediate
     self.fallback.bar:SetTimerDuration(object, interpolation, Enum.StatusBarTimerDirection.RemainingTime)
     if ns.TimerPresenter and display.showTimer == true then
@@ -376,17 +389,25 @@ function Region:SyncCDMRenderedState()
   local source = self.cdmSource
   local sourceBar = self.cdmSourceBar
   if not source or self.cdmMode ~= true then return false end
-  local hasDuration = not sourceBar and self:SyncCDMDuration(source)
+  -- 12.1: a tracked CDM bar is mirrored directly; icon sources use a duration
+  -- object. 12.2+: untagged secret timing can no longer be passed to
+  -- StatusBar setters, so always prefer the duration object and never mirror.
+  local preferDuration = not sourceBar or ns.SafeValues.HasSecretTags
+  local hasDuration = preferDuration and self:SyncCDMDuration(source) or false
+  self.cdmDurationDriven = hasDuration == true
   if not sourceBar and not hasDuration then return false end
-  if sourceBar then
+  if sourceBar and not hasDuration then
+    -- Mirroring would leave a frozen bar on 12.2+; let the caller hand
+    -- duration to the native AuraButton instead.
+    if ns.SafeValues.HasSecretTags then return false end
     self.cdmDurationStatus = "bar-widgets"
     local okRange, minimum, maximum = pcall(sourceBar.GetMinMaxValues, sourceBar)
-    if okRange then self.fallback.bar:SetMinMaxValues(minimum, maximum) end
+    if okRange then pcall(self.fallback.bar.SetMinMaxValues, self.fallback.bar, minimum, maximum) end
     local okValue, value = pcall(sourceBar.GetValue, sourceBar)
     if okValue then
-      -- These widget setters explicitly accept secret arguments. Pass the
-      -- presentation values directly to widgets without inspecting them.
-      self.fallback.bar:SetValue(value)
+      -- These widget setters explicitly accept secret arguments on 12.1.
+      -- Pass the presentation values directly to widgets without inspecting them.
+      pcall(self.fallback.bar.SetValue, self.fallback.bar, value)
       if self.currentAura.display and self.currentAura.display.showTimer == true then
         self.fallback.timerText:SetFormattedText(self.cdmTimerFormat or "%.1f", value)
       end
@@ -429,6 +450,7 @@ function Region:SyncCDMSource()
     local trigger = GetTrigger(self.currentAura)
     local showAlways = trigger and trigger.showAlways == true
     self:SetLayoutVisible(showAlways)
+    self:ClearCDMDurationPresentation()
     if self.cdmPresentedActive ~= false then self:StyleFallback(self.currentAura, false) end
     self.cdmPresentedActive = false
     self.fallback:SetShown(showAlways)
@@ -443,6 +465,7 @@ function Region:SyncCDMSource()
   if sourceUnit ~= requiredUnit then
     local showAlways = trigger and trigger.showAlways == true
     self:SetLayoutVisible(showAlways)
+    self:ClearCDMDurationPresentation()
     if self.cdmPresentedActive ~= false then self:StyleFallback(self.currentAura, false) end
     self.cdmPresentedActive = false
     self.fallback:SetShown(showAlways)
@@ -462,15 +485,46 @@ function Region:SyncCDMSource()
   self.fallback.bar:SetStatusBarColor(color.r, color.g, color.b, color.a or 1)
   Colors.Apply(self.fallback.timerText, display.timerColor)
   if not self:SyncCDMRenderedState() then
+    self.cdmDurationDriven = false
     self:ClearCDMTimer()
+    -- 12.2+: a readable instance ID whose duration lookup returns nothing is
+    -- a target-swap race (CDM still holds the previous target's aura), not a
+    -- restriction. Present as inactive and retry once on the next frame
+    -- instead of permanently handing this bar to the native AuraButton.
+    if ns.SafeValues.HasSecretTags and self.cdmDurationStatus == "duration-unavailable"
+        and self.cdmStaleRetryPending ~= true then
+      local showAlways = trigger and trigger.showAlways == true
+      self.fallback.timerText:SetText("")
+      self.fallback:SetShown(showAlways)
+      self:SetLayoutVisible(showAlways)
+      self.cdmPresentedActive = false
+      self.cdmStaleRetryPending = true
+      local token = self.cdmBindingToken
+      C_Timer.After(0, function()
+        if self.cdmBindingToken == token and self.cdmMode == true then
+          self:SyncCDMSource()
+        end
+        self.cdmStaleRetryPending = false
+      end)
+      self:LogPresentationDebug("duration-stale-retry")
+      return true
+    end
     self.fallback:Hide()
     -- CDM active state remains useful even when its instance ID cannot be
     -- passed to GetAuraDuration. Retain native presentation for this region
     -- from now on, rather than disabling both renderers or oscillating as
     -- combat restrictions change. Only Blizzard's exact slot owns duration.
     if self.container then
+      local firstHandoff = self.nativeDurationRequired ~= true
       self.nativeDurationRequired = true
       self:SetNativeSuppressed(false)
+      -- 12.2+: in combat the CDM aura instance is secret, so the native slot
+      -- becomes the duration authority. Its filters were restored while the
+      -- container was disabled and the dot was applied earlier, so no new
+      -- UNIT_AURA will populate it. Force one parse on the handoff.
+      if firstHandoff and ns.SafeValues.HasSecretTags and self.container.UpdateAllAuras then
+        self.container:UpdateAllAuras()
+      end
     end
     self:LogPresentationDebug(self.container and "native-duration" or "native-unavailable")
     return true
@@ -493,6 +547,7 @@ function Region:BindCDMSource(source, cooldownID)
   self.cdmSourceBar = nil
   self.cdmSourceDuration = nil
   self.cdmSourceApplications = nil
+  self.cdmDurationDriven = nil
   if self.currentAura and self.currentAura.display
       and self.currentAura.display.hideCDMIcon == true
       and ns.CooldownManager and ns.CooldownManager.ScheduleVisibilityOverrideSync then
@@ -525,18 +580,31 @@ function Region:BindCDMSource(source, cooldownID)
     if okApplications then self.cdmSourceApplications = applications end
   end
 
-  hooksecurefunc(source, "SetIsActive", function(owner)
+  local Safe = ns.SafeValues
+  local hookedActive = Safe:Hook(source, "SetIsActive", function(owner)
     if self:IsCurrentCDMSource(owner, cooldownID, token) then self:SyncCDMSource() end
   end)
+  if not hookedActive then
+    -- The CDM frame is inaccessible (12.2 restricts CDM frames while auras
+    -- are secret). Keep the native AuraButton as the only authority.
+    self.cdmMode = false
+    self.cdmSourceBar = nil
+    self.cdmSourceDuration = nil
+    self.cdmSourceApplications = nil
+    self.cdmDurationStatus = "cdm-frame-restricted"
+    return
+  end
   if sourceBar then
-    hooksecurefunc(sourceBar, "SetMinMaxValues", function(_, minimum, maximum)
-      if self:IsCurrentCDMSource(source, cooldownID, token) and self.cdmMode == true then
-        self.fallback.bar:SetMinMaxValues(minimum, maximum)
+    Safe:Hook(sourceBar, "SetMinMaxValues", function(_, minimum, maximum)
+      if self:IsCurrentCDMSource(source, cooldownID, token) and self.cdmMode == true
+          and self.cdmDurationDriven ~= true then
+        pcall(self.fallback.bar.SetMinMaxValues, self.fallback.bar, minimum, maximum)
       end
     end)
-    hooksecurefunc(sourceBar, "SetValue", function(_, value)
-      if self:IsCurrentCDMSource(source, cooldownID, token) and self.cdmMode == true then
-        self.fallback.bar:SetValue(value)
+    Safe:Hook(sourceBar, "SetValue", function(_, value)
+      if self:IsCurrentCDMSource(source, cooldownID, token) and self.cdmMode == true
+          and self.cdmDurationDriven ~= true then
+        pcall(self.fallback.bar.SetValue, self.fallback.bar, value)
         if self.currentAura and self.currentAura.display and self.currentAura.display.showTimer == true then
           self.fallback.timerText:SetFormattedText(self.cdmTimerFormat or "%.1f", value)
         end
@@ -544,14 +612,14 @@ function Region:BindCDMSource(source, cooldownID)
     end)
   end
   if self.cdmSourceDuration then
-    hooksecurefunc(self.cdmSourceDuration, "SetText", function(_, text)
+    Safe:Hook(self.cdmSourceDuration, "SetText", function(_, text)
       if self:IsCurrentCDMSource(source, cooldownID, token) and self.cdmMode == true then
         self.fallback.timerText:SetText(text)
       end
     end)
   end
   if self.cdmSourceApplications then
-    hooksecurefunc(self.cdmSourceApplications, "SetText", function(_, text)
+    Safe:Hook(self.cdmSourceApplications, "SetText", function(_, text)
       if self:IsCurrentCDMSource(source, cooldownID, token) and self.cdmMode == true then
         self.fallback.countText:SetText(text)
       end
@@ -859,7 +927,16 @@ function Region:RefreshNativeUnit(unit)
 
   local source, cooldownID = ns.CooldownManager:FindAuraStateSource(GetCDMSpellIDs(trigger), unit)
   self:BindCDMSource(source, cooldownID)
-  if self.cdmSource and self:SyncCDMSource() then return true end
+  if self.cdmSource and self:SyncCDMSource() then
+    -- 12.2+: once the native slot owns duration, a "target" token that now
+    -- refers to a different unit keeps the previous target's auras until
+    -- re-parsed. This path runs only on PLAYER_TARGET_CHANGED / UNIT_FLAGS.
+    if self.nativeDurationRequired == true and ns.SafeValues.HasSecretTags
+        and self.container and self.nativeEnabled == true and self.container.UpdateAllAuras then
+      self.container:UpdateAllAuras()
+    end
+    return true
+  end
   self:SetNativeSuppressed(false)
   if not self.container or self.nativeEnabled ~= true then return false end
 

@@ -245,10 +245,16 @@ local function CollectFrames(manager, node, cooldownID, result, visited)
   if manager:GetFrameCooldownID(node) == cooldownID then
     result[#result + 1] = node
   end
-  if node.GetChildren then
-    for _, child in ipairs({ node:GetChildren() }) do
-      CollectFrames(manager, child, cooldownID, result, visited)
-    end
+  -- 12.2+: CDM items refuse method calls from addon code while the data they
+  -- show is secret (plain field reads such as cooldownID still work). Skip the
+  -- children of inaccessible frames instead of raising; matching above only
+  -- needs field reads.
+  if not node.GetChildren then return end
+  if CanAccessObject and not CanAccessObject(node) then return end
+  local children = { pcall(node.GetChildren, node) }
+  if children[1] ~= true then return end
+  for index = 2, #children do
+    CollectFrames(manager, children[index], cooldownID, result, visited)
   end
 end
 
@@ -313,6 +319,22 @@ local function AddCooldownIDsForSpells(manager, result, seen, spellIDs, directOn
   end
 end
 
+local function ProbeAuraSourceFrame(frame, predicate)
+  if not (predicate(frame) and type(frame.IsActive) == "function"
+      and type(frame.GetAuraDataUnit) == "function"
+      and type(frame.GetAuraSpellID) == "function") then
+    return false
+  end
+  local okActive, active = pcall(frame.IsActive, frame)
+  active = okActive and Safe:Boolean(active) or nil
+  local sourceUnit
+  if active == true then
+    local okUnit, unit = pcall(frame.GetAuraDataUnit, frame)
+    sourceUnit = okUnit and Safe:String(unit) or nil
+  end
+  return true, active, sourceUnit
+end
+
 local function FindAuraSource(manager, spellIDs, requestedUnit, forceRefresh, predicate)
   local cooldownIDs, seen = {}, {}
   -- Direct relationships win. Applied/override aura IDs supplied by the spell
@@ -323,14 +345,11 @@ local function FindAuraSource(manager, spellIDs, requestedUnit, forceRefresh, pr
   local inactiveSource, inactiveCooldownID
   for _, cooldownID in ipairs(cooldownIDs) do
     for _, frame in ipairs(manager:FindFramesByCooldownID(cooldownID, forceRefresh)) do
-      if predicate(frame) and type(frame.IsActive) == "function"
-        and type(frame.GetAuraDataUnit) == "function"
-        and type(frame.GetAuraSpellID) == "function" then
-        local okActive, active = pcall(frame.IsActive, frame)
-        active = okActive and Safe:Boolean(active) or nil
+      -- 12.2+ can make CDM frames inaccessible while auras are secret; a
+      -- frame that cannot be probed is skipped rather than raising.
+      local okProbe, usable, active, sourceUnit = pcall(ProbeAuraSourceFrame, frame, predicate)
+      if okProbe and usable then
         if active == true then
-          local okUnit, sourceUnit = pcall(frame.GetAuraDataUnit, frame)
-          sourceUnit = okUnit and Safe:String(sourceUnit) or nil
           if requestedUnit == nil or sourceUnit == requestedUnit then
             return frame, cooldownID
           end
@@ -363,7 +382,7 @@ local function SetForcedHidden(frame, hidden, expectedCooldownID)
   if not frame or not frame.SetAlpha then return end
   if frame._popAurasHiddenHook ~= true then
     frame._popAurasHiddenHook = true
-    hooksecurefunc(frame, "SetAlpha", function(owner, alpha)
+    local hooked = ns.SafeValues:Hook(frame, "SetAlpha", function(owner, alpha)
       if owner._popAurasForceHidden == true and Safe:Number(alpha) ~= 0 and owner._popAurasApplyingAlpha ~= true then
         -- CDM recycles frame objects. If Blizzard has assigned this frame to a
         -- different entry, release it immediately instead of keeping the new
@@ -380,6 +399,11 @@ local function SetForcedHidden(frame, hidden, expectedCooldownID)
         owner._popAurasApplyingAlpha = false
       end
     end)
+    -- 12.2+ may refuse hooks on CDM frames while auras/cooldowns are secret.
+    if not hooked then
+      frame._popAurasHiddenHook = nil
+      return
+    end
   end
   if hidden then
     if frame._popAurasOriginalAlpha == nil and frame.GetAlpha then
@@ -403,7 +427,7 @@ end
 
 function Manager:RestoreAllHiddenFrames()
   for cooldownID, frames in pairs(self.hiddenFrames) do
-    for _, frame in ipairs(frames) do SetForcedHidden(frame, false) end
+    for _, frame in ipairs(frames) do pcall(SetForcedHidden, frame, false) end
     self.hiddenFrames[cooldownID] = nil
   end
 end
@@ -501,7 +525,7 @@ function Manager:ApplyVisibilityOverrides()
 
   for cooldownID in pairs(desired) do
     local frames = self:FindFramesByCooldownID(cooldownID, true)
-    for _, frame in ipairs(frames) do SetForcedHidden(frame, true, cooldownID) end
+    for _, frame in ipairs(frames) do pcall(SetForcedHidden, frame, true, cooldownID) end
     self.hiddenFrames[cooldownID] = frames
   end
   self.applyingVisibilityOverrides = false

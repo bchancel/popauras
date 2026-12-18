@@ -240,9 +240,12 @@ function Manager:SuppressSpellAlert(spellID)
 
   LearnSpellID(spellID)
 
-  local hiddenOverlay = HideSpellActivationOverlay(spellID)
-  local hiddenGlow = HideActionButtonGlows(spellID)
-  return hiddenOverlay or hiddenGlow
+  -- 12.2+ denies tainted access to spell activation overlays and action
+  -- button spell alerts while auras/cooldowns are secret. Suppression then
+  -- simply does nothing instead of raising.
+  local okOverlay, hiddenOverlay = pcall(HideSpellActivationOverlay, spellID)
+  local okGlow, hiddenGlow = pcall(HideActionButtonGlows, spellID)
+  return (okOverlay and hiddenOverlay == true) or (okGlow and hiddenGlow == true)
 end
 
 function Manager:GetDesiredSpellIDs()
@@ -300,7 +303,7 @@ function Manager:Sync()
     ProfileFinish("sync:blizzard_spell_alerts", profileStart)
     return
   end
-  LearnVisibleOverlays()
+  pcall(LearnVisibleOverlays)
   self.suppressedSpellIDs = self:GetDesiredSpellIDs()
   for spellID in pairs(self.suppressedSpellIDs or {}) do
     self:SuppressSpellAlert(spellID)

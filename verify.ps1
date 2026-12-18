@@ -36,13 +36,13 @@ if ($missingOptions.Count -gt 0) {
 
 $tocText = Get-Content -LiteralPath $toc -Raw
 $optionsTocText = Get-Content -LiteralPath $optionsToc -Raw
-if ($tocText -notmatch '(?m)^## Interface:\s*120100,\s*120107\s*$' -or
-    $optionsTocText -notmatch '(?m)^## Interface:\s*120100,\s*120107\s*$') {
-    throw "Core and options TOCs must target interfaces 120100 and 120107"
+if ($tocText -notmatch '(?m)^## Interface:\s*120100,\s*120107,\s*120200\s*$' -or
+    $optionsTocText -notmatch '(?m)^## Interface:\s*120100,\s*120107,\s*120200\s*$') {
+    throw "Core and options TOCs must target interfaces 120100, 120107 and 120200"
 }
-if ($tocText -notmatch '(?m)^## Version:\s*12\.1\.13\s*$' -or
-    $optionsTocText -notmatch '(?m)^## Version:\s*12\.1\.13\s*$') {
-    throw "Core and options metadata are not aligned to release 12.1.13"
+if ($tocText -notmatch '(?m)^## Version:\s*12\.2\.0-1\s*$' -or
+    $optionsTocText -notmatch '(?m)^## Version:\s*12\.2\.0-1\s*$') {
+    throw "Core and options metadata are not aligned to release 12.2.0-1"
 }
 if ($optionsTocText -notmatch '(?m)^## LoadOnDemand:\s*1\s*$' -or
     $optionsTocText -notmatch '(?m)^## Dependencies:\s*PopAuras\s*$') {
@@ -195,8 +195,8 @@ if ($nativeAuraRegionText -notmatch 'if not loadMatched then[\s\S]*?self\.fallba
     throw "Unloaded native regions can still expose their showAlways fallback"
 }
 if ($nativeAuraRegionText -notmatch 'function Region:SetNativeSuppressed' -or
-    $nativeAuraRegionText -notmatch 'EMPTY_CANDIDATE_FILTERS' -or
-    $nativeAuraRegionText -notmatch 'SetAuraSlotCandidateFilters\("popauras", EMPTY_CANDIDATE_FILTERS\)[\s\S]*?SetNativeEnabled\(false\)') {
+    $nativeAuraRegionText -notmatch 'EmptyCandidateFilters\(\)' -or
+    $nativeAuraRegionText -notmatch 'SetAuraSlotCandidateFilters\("popauras", EmptyCandidateFilters\(\)\)[\s\S]*?SetNativeEnabled\(false\)') {
     throw "Native slots are disabled before Blizzard securely clears their assigned AuraButton"
 }
 if ($nativeAuraRegionText -notmatch 'if not loadMatched then[\s\S]*?SetNativeSuppressed\(true\)') {
@@ -231,9 +231,15 @@ if ($nativeAuraRegionText -notmatch 'self\.nativeDurationRequired = true' -or
 if ($nativeAuraRegionText -notmatch 'FindAuraStateSource\(spellIDs, unit, true\)') {
     throw "Native aura CDM sources cannot recover from cached empty viewer frames"
 }
-if ($nativeAuraRegionText -notmatch 'hooksecurefunc\(sourceBar, "SetValue"' -or
-    $nativeAuraRegionText -notmatch 'fallback\.bar:SetValue\(value\)') {
+if ($nativeAuraRegionText -notmatch 'Safe:Hook\(sourceBar, "SetValue"' -or
+    $nativeAuraRegionText -notmatch 'pcall\(self\.fallback\.bar\.SetValue, self\.fallback\.bar, value\)') {
     throw "CDM aura fallback does not pass rendered bar values directly between StatusBar widgets"
+}
+# 12.2+: untagged secret timing is rejected by StatusBar setters. Mirroring
+# must be gated so 12.2 clients use duration objects or the native AuraButton.
+if ($nativeAuraRegionText -notmatch 'if ns\.SafeValues\.HasSecretTags then return false end' -or
+    $nativeAuraRegionText -notmatch 'self\.cdmDurationDriven ~= true') {
+    throw "12.2 clients can still mirror untagged secret CDM bar values into PopAuras bars"
 }
 
 $auraProviderText = Get-Content -LiteralPath (Join-Path $root "Triggers\AuraProvider.lua") -Raw
