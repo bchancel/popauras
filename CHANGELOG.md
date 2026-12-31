@@ -1,3 +1,12 @@
+# v12.2.1
+- Redesigned and cleaned up the options UI.
+- Simplified trigger configuration.
+- Removed the Actions tab and moved its functionality to Display and Editor Tools.
+- Fixed a bug where a shadow box could appear when an aura icon was hidden.
+- Fixed cooldown swipe and edge effects appearing on hidden icons.
+- Improved import handling.
+- Added Undo Last Edit.
+
 # v12.2.0
 - Added support for 12.2.0
   - Cooldown and DoT bars now work with the new aura and cooldown timers

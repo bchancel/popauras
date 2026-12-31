@@ -2,7 +2,7 @@
 ## Title: PopAuras Options
 ## Notes: Load-on-demand configuration editor for PopAuras
 ## Author: Popabeast-Sargeras
-## Version: 12.2.0
+## Version: 12.2.1
 ## Dependencies: PopAuras
 ## LoadOnDemand: 1
 
@@ -11,6 +11,8 @@ EditorDesign.lua
 TexturePicker.lua
 SoundPicker.lua
 
+UI\EditorTools.lua
+UI\Inline.lua
 UI\AuraTree.lua
 UI\ExportWindow.lua
 UI\AccountSyncWindow.lua

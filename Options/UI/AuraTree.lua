@@ -149,17 +149,26 @@ local function GetAuraKindLabel(aura)
 end
 
 local function AuraMatchesQuery(aura, query)
-  if not aura or not query or query == "" then
-    return true
+  local filter = AuraTree.filter
+  if filter == "Favorites" and not (ns.db.ui.favorites or {})[aura.id] then return false end
+  if filter == "Recent" and not ns.util.Tables.IndexOf(ns.db.ui.recentEdits, aura.id) then return false end
+  if filter == "Disabled" and aura.enabled ~= false then return false end
+  if filter == "Loaded" and not IsAuraLoadedForList(aura) then return false end
+  if filter == "Unloaded" and IsAuraLoadedForList(aura) then return false end
+  if query == "" then return true end
+  local function Contains(value)
+    return tostring(value or ""):lower():find(query, 1, true) ~= nil
   end
-
-  local name = tostring(aura.name or ""):lower()
-  if name:find(query, 1, true) then
-    return true
+  if Contains(aura.name) or Contains(aura.kind) or Contains(GetAuraKindLabel(aura)) then return true end
+  local parent = aura.parentId and ns.Registry:GetAura(aura.parentId)
+  if parent and Contains(parent.name) then return true end
+  for _, trigger in ipairs(aura.triggers or {}) do
+    if Contains(trigger.type) or Contains(trigger.spellId) or Contains(trigger.spellName) then return true end
+    for _, id in ipairs(trigger.spellIDs or {}) do
+      if Contains(id) then return true end
+    end
   end
-
-  local kind = tostring(aura.kind or ""):lower()
-  return kind:find(query, 1, true) ~= nil
+  return false
 end
 
 local function CollectTreeNodesForRoot(auraId, collapsedGroups, depth, results)
@@ -692,7 +701,8 @@ end
 -- Builds a flat, renderer-agnostic description of the row menu so the modern
 -- Menu API and the UIDropDownMenu fallback show exactly the same actions.
 local function BuildRowMenuItems(aura)
-  local items = {}
+  local items = ns.ui.EditorTools:Menu(aura)
+  items[#items + 1] = { divider = true }
   local _, index, count = GetSiblingInfo(aura)
   local inGroup = aura.parentId ~= nil
   local isGroup = IsGroupAura(aura)
@@ -842,7 +852,7 @@ function AuraTree:Create(parent)
   frame.titleBar = CreateFrame("Frame", nil, frame, "BackdropTemplate")
   frame.titleBar:SetPoint("TOPLEFT", 1, -1)
   frame.titleBar:SetPoint("TOPRIGHT", -1, -1)
-  frame.titleBar:SetHeight(42)
+  frame.titleBar:SetHeight(36)
   Theme.StyleSurface(frame.titleBar, "transparent", "transparent")
 
   frame.searchLabel = Frames.CreateLabel(frame.titleBar, "FILTER", "GameFontNormalSmall")
@@ -863,8 +873,8 @@ function AuraTree:Create(parent)
   end)
 
   frame.scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-  frame.scroll:SetPoint("TOPLEFT", 0, -50)
-  frame.scroll:SetPoint("BOTTOMRIGHT", -24, 44)
+  frame.scroll:SetPoint("TOPLEFT", 0, -41)
+  frame.scroll:SetPoint("BOTTOMRIGHT", -24, 36)
   frame.scroll:EnableMouse(true)
   Theme.StyleScrollFrame(frame.scroll)
 
@@ -900,8 +910,23 @@ function AuraTree:Create(parent)
     end
     AuraTree:Refresh()
   end)
-  frame.collapseButton:SetPoint("BOTTOMLEFT", 0, 6)
-  frame.collapseButton:SetPoint("BOTTOMRIGHT", -2, 6)
+  frame.collapseButton:SetPoint("BOTTOMLEFT", 0, 4)
+  local filter = Frames.CreateDropdown(frame, 125, function(_, level)
+    for _, name in ipairs({ "All", "Loaded", "Unloaded", "Disabled", "Favorites", "Recent" }) do
+      local info = UIDropDownMenu_CreateInfo()
+      info.text = name
+      info.checked = (AuraTree.filter or "All") == name
+      info.func = function()
+        AuraTree.filter = name
+        UIDropDownMenu_SetText(frame.filter, name)
+        AuraTree:Refresh()
+      end
+      UIDropDownMenu_AddButton(info, level)
+    end
+  end)
+  frame.filter = filter
+  filter:SetPoint("BOTTOMRIGHT", 8, 2)
+  UIDropDownMenu_SetText(filter, "All")
   Theme.StyleButton(frame.collapseButton, "ghost")
   Theme.ApplyTypography(frame.collapseButton:GetFontString(), "controlSmall")
 
@@ -919,6 +944,17 @@ function AuraTree:Create(parent)
 
   self.frame = frame
   return frame
+end
+
+function AuraTree:RefreshHighlight()
+  for _, row in ipairs(self.frame.rows) do
+    local selected = row.auraId == ns.db.ui.selectedAuraId
+    if row:IsShown() and row.button.selectionBar:IsShown() ~= selected then
+      Theme.StyleSurface(row, selected and "accentSoft" or "transparent", "transparent")
+      row.button.selectionBar:SetShown(selected)
+      UpdateRowChrome(row)
+    end
+  end
 end
 
 function AuraTree:Refresh()
@@ -972,7 +1008,7 @@ function AuraTree:Refresh()
     header.line:SetPoint("LEFT", header, "RIGHT", 10, 0)
     header.line:SetPoint("RIGHT", content, "RIGHT", 0, 0)
     header.line:Show()
-    yOffset = yOffset + 26
+    yOffset = yOffset + 21
   end
 
   local function EnsureRow(i)
@@ -980,7 +1016,7 @@ function AuraTree:Refresh()
       return self.frame.rows[i]
     end
     local row = CreateFrame("Frame", nil, content, "BackdropTemplate")
-    row:SetSize(272, Theme.layout.auraRowHeight)
+    row:SetSize(248, Theme.layout.auraRowHeight)
     row:SetFrameStrata("FULLSCREEN_DIALOG")
     row:SetFrameLevel(self.frame:GetFrameLevel() + 40)
     row:EnableMouse(false)
@@ -989,21 +1025,22 @@ function AuraTree:Refresh()
     -- Spell icon (or a group glyph) gives each row an at-a-glance identity.
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(24, 24)
-    row.icon:SetPoint("LEFT", 24, 0)
+    row.icon:SetPoint("LEFT", 21, 0)
 
     row.button = CreateFrame("Button", nil, row, "BackdropTemplate")
     row.button:SetPoint("LEFT", 0, 0)
-    row.button:SetSize(192, 38)
+    row.button:SetSize(192, 36)
     row.button:SetFrameStrata("FULLSCREEN_DIALOG")
     row.button:SetFrameLevel(row:GetFrameLevel() + 1)
     row.button:EnableMouse(true)
     Theme.StyleSurface(row.button, "transparent", "transparent")
     row.button.text = row.button:CreateFontString(nil, "OVERLAY")
     Theme.ApplyTypography(row.button.text, "control")
-    row.button.text:SetPoint("TOPLEFT", 56, -5)
-    row.button.text:SetPoint("TOPRIGHT", -8, -5)
+    row.button.text:SetPoint("TOPLEFT", 52, -3)
+    row.button.text:SetPoint("TOPRIGHT", -6, -3)
     row.button.text:SetJustifyH("LEFT")
     row.button.text:SetJustifyV("TOP")
+    row.button.text:SetWordWrap(false)
     Theme.SetText(row.button.text, "text")
     row.button.text:SetAlpha(1)
     row.button.text:SetShadowOffset(1, -1)
@@ -1011,9 +1048,10 @@ function AuraTree:Refresh()
 
     row.button.kindText = row.button:CreateFontString(nil, "OVERLAY")
     Theme.ApplyTypography(row.button.kindText, "caption")
-    row.button.kindText:SetPoint("BOTTOMLEFT", 56, 5)
-    row.button.kindText:SetPoint("BOTTOMRIGHT", -8, 5)
+    row.button.kindText:SetPoint("BOTTOMLEFT", 52, 3)
+    row.button.kindText:SetPoint("BOTTOMRIGHT", -6, 3)
     row.button.kindText:SetJustifyH("LEFT")
+    row.button.kindText:SetWordWrap(false)
     Theme.SetText(row.button.kindText, "textMuted")
 
     row.button.selectionBar = Theme.CreateAccentLine(row, 1, "accentBright")
@@ -1077,14 +1115,18 @@ function AuraTree:Refresh()
         if not down then
           ns.db.ui.editorMode = "config"
           ns.db.ui.selectedAuraId = selfButton.auraId
-          ns.ui.MainWindow:RefreshSelection()
+          ns.ui.MainWindow:RefreshSelection(true)
           AuraTree:ShowRowMenu(selfButton.auraId, selfButton)
         end
         return
       end
       ns.db.ui.editorMode = "config"
       ns.db.ui.selectedAuraId = selfButton.auraId
-      ns.ui.MainWindow:RefreshSelection()
+      ns.ui.MainWindow:RefreshSelection(true)
+      local window = ns.ui.MainWindow.frame
+      if window.narrow and not down and mouseButton == "LeftButton" then
+        window.sidebar:Hide()
+      end
     end)
     row.button:RegisterForClicks("AnyUp", "AnyDown")
     row.button:SetScript("OnMouseDown", function(selfButton, mouseButton)
@@ -1108,11 +1150,15 @@ function AuraTree:Refresh()
       end
       UpdateRowChrome(row)
       if aura then
-        ShowTooltip(selfButton, aura.name or "Aura",
-          GetAuraKindLabel(aura) .. "\nDrag to reorder or move into a group. Right-click for actions.")
+        selfButton.tooltipTimer = C_Timer.NewTimer(0.4, function()
+          if selfButton.auraId == aura.id and selfButton:IsVisible() and selfButton:IsMouseOver() and not AuraTree.draggingAuraId then
+            ShowTooltip(selfButton, aura.name or "Aura", GetAuraKindLabel(aura) .. " / " .. ns.ui.EditorTools:LoadReason(aura))
+          end
+        end)
       end
     end)
-    row.button:SetScript("OnLeave", function()
+    row.button:SetScript("OnLeave", function(selfButton)
+      if selfButton.tooltipTimer then selfButton.tooltipTimer:Cancel() selfButton.tooltipTimer = nil end
       GameTooltip:Hide()
       if row.auraId ~= ns.db.ui.selectedAuraId and not AuraTree.draggingAuraId then
         Theme.StyleSurface(row, "transparent", "transparent")
@@ -1186,11 +1232,11 @@ function AuraTree:Refresh()
     index = index + 1
     local row = EnsureRow(index)
     local indent = math.min(depth, 3) * 14
-    local rowWidth = 272 - indent
+    local rowWidth = 248 - indent
     row:ClearAllPoints()
     row:SetPoint("TOPLEFT", indent, -yOffset)
     row:SetWidth(rowWidth)
-    local label = aura.name
+    local label = (ns.db.ui.favorites or {})[aura.id] and ("* " .. aura.name) or aura.name
     local kindLabel = GetAuraKindLabel(aura)
     local isDropPrompt = false
     if AuraTree.dropTargetAuraId == aura.id and AuraTree.dropMode == "group" and (aura.kind == "group" or aura.kind == "dynamic_group") then
@@ -1203,8 +1249,8 @@ function AuraTree:Refresh()
     row.button.text:SetText(label)
     row.button.kindText:SetText(kindLabel)
     row.button.text:ClearAllPoints()
-    row.button.text:SetPoint("TOPLEFT", 56, -5)
-    row.button.text:SetPoint("TOPRIGHT", -8, -5)
+    row.button.text:SetPoint("TOPLEFT", 52, -3)
+    row.button.text:SetPoint("TOPRIGHT", -6, -3)
     row.button.auraId = aura.id
     row.auraId = aura.id
     row.depth = depth
@@ -1260,7 +1306,7 @@ function AuraTree:Refresh()
     row.groupIndicator:SetShown(isGroup)
     row.groupIndicator:SetAlpha(contentAlpha)
     row.expandButton.auraId = aura.id
-    row.expandButton:SetShown(isGroup and searchQuery == "")
+    row.expandButton:SetShown(isGroup and searchQuery == "" and (self.filter or "All") == "All")
     if isGroup then
       row.expandButton.text:SetText(ns.db.ui.collapsedGroups[aura.id] and "+" or "-")
       row.expandButton.text:Show()
@@ -1282,8 +1328,8 @@ function AuraTree:Refresh()
     end
     row.button.text:ClearAllPoints()
     if showKind then
-      row.button.text:SetPoint("TOPLEFT", 56, -5)
-      row.button.text:SetPoint("TOPRIGHT", -8, -5)
+      row.button.text:SetPoint("TOPLEFT", 52, -3)
+      row.button.text:SetPoint("TOPRIGHT", -6, -3)
     else
       row.button.text:SetPoint("LEFT", 56, 0)
       row.button.text:SetPoint("RIGHT", -8, 0)
@@ -1299,13 +1345,19 @@ function AuraTree:Refresh()
   end
 
   local loadedNodes, unloadedNodes
-  if searchQuery ~= "" then
+  local filtering = searchQuery ~= "" or (self.filter or "All") ~= "All"
+  if filtering and not self.filtering then
+    self.savedScroll = self.frame.scroll:GetVerticalScroll()
+  end
+  if filtering then
     loadedNodes, unloadedNodes = BuildFilteredTreeNodes(searchQuery)
   else
     loadedNodes, unloadedNodes = BuildOrderedTreeNodes(ns.db.ui.collapsedGroups)
   end
 
-  RenderSectionHeader(searchQuery ~= "" and "Matching Auras" or "Loaded Auras")
+  if #loadedNodes > 0 or not filtering then
+    RenderSectionHeader(filtering and "Matching Auras" or "Loaded Auras")
+  end
   for _, node in ipairs(loadedNodes) do
     RenderNode(node)
   end
@@ -1320,12 +1372,18 @@ function AuraTree:Refresh()
   if #loadedNodes == 0 and #unloadedNodes == 0 and self.frame.emptyText then
     self.frame.emptyText:ClearAllPoints()
     self.frame.emptyText:SetPoint("TOPLEFT", 0, -yOffset)
-    self.frame.emptyText:SetText(searchQuery ~= "" and "No auras match that search." or "No auras created yet.")
+    self.frame.emptyText:SetText(filtering and "No auras match that search." or "No auras created yet.")
     self.frame.emptyText:Show()
     yOffset = yOffset + 22
   end
 
-  content:SetSize(272, math.max(1, yOffset))
+  content:SetSize(248, math.max(1, yOffset))
+  if filtering and (searchQuery ~= self.lastQuery or self.filter ~= self.lastFilter) then
+    self.frame.scroll:SetVerticalScroll(0)
+  elseif not filtering and self.filtering then
+    self.frame.scroll:SetVerticalScroll(self.savedScroll or 0)
+  end
+  self.lastQuery, self.lastFilter, self.filtering = searchQuery, self.filter, filtering
   content:SetFrameStrata("FULLSCREEN_DIALOG")
   content:SetFrameLevel(self.frame:GetFrameLevel() + 35)
 end

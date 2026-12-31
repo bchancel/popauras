@@ -116,12 +116,12 @@ Theme.layout = {
   standardContentWidth = 720,
   scrollBarInset = 26,
   wheelStep = 42,
-  sidebarWidth = 340,
+  sidebarWidth = 296,
   toolbarHeight = 52,
   primaryTabHeight = 38,
   secondaryTabHeight = 32,
-  auraRowHeight = 40,
-  auraRowStep = 46,
+  auraRowHeight = 36,
+  auraRowStep = 38,
 }
 
 function Theme.ApplyTypography(fontString, role, outlineOverride)

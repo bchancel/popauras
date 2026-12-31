@@ -20,7 +20,7 @@ end
 local function CreateTransferIcon(button, direction)
   local icon = CreateFrame("Frame", nil, button)
   icon:SetSize(16, 16)
-  icon:SetPoint("LEFT", 8, 0)
+  icon:SetPoint("LEFT", 4, 0)
   icon.lines = {}
   local sign = direction == "up" and 1 or -1
   AddIconLine(icon, 2, 9, 0, -sign)
@@ -50,31 +50,31 @@ function Toolbar:Create(parent)
   local frame = CreateFrame("Frame", nil, parent)
   frame:SetHeight(TOOLBAR_BUTTON_HEIGHT + 4)
 
-  frame.newButton = Frames.CreateButton(frame, "+ New Aura", 88, TOOLBAR_BUTTON_HEIGHT, function()
+  frame.newButton = Frames.CreateButton(frame, "+ New Aura", 78, TOOLBAR_BUTTON_HEIGHT, function()
     ns.ui.MainWindow:OpenNewAuraPicker()
   end)
   frame.newButton:SetPoint("LEFT", 0, 0)
-  frame.newButton:SetWidth(88)
+  frame.newButton:SetWidth(78)
   StylePrimaryButton(frame.newButton)
   Theme.ApplyTypography(frame.newButton:GetFontString(), "controlSmall")
 
-  frame.arrangeButton = Frames.CreateButton(frame, "Arrange", 66, TOOLBAR_BUTTON_HEIGHT, function()
+  frame.arrangeButton = Frames.CreateButton(frame, "Arrange", 58, TOOLBAR_BUTTON_HEIGHT, function()
     ns.ui.ArrangeMode:Start()
   end)
   frame.arrangeButton:SetPoint("LEFT", frame.newButton, "RIGHT", 4, 0)
   Theme.StyleButton(frame.arrangeButton, "ghost")
   Theme.ApplyTypography(frame.arrangeButton:GetFontString(), "caption")
 
-  frame.importButton = Frames.CreateButton(frame, "Import", 70, TOOLBAR_BUTTON_HEIGHT, function()
+  frame.importButton = Frames.CreateButton(frame, "Import", 66, TOOLBAR_BUTTON_HEIGHT, function()
     ns.ui.MainWindow:OpenGlobalImport()
   end)
   frame.importButton:SetPoint("LEFT", frame.arrangeButton, "RIGHT", 2, 0)
-  frame.importButton:SetWidth(70)
+  frame.importButton:SetWidth(66)
   Theme.StyleButton(frame.importButton, "ghost")
   Theme.ApplyTypography(frame.importButton:GetFontString(), "caption")
   CreateTransferIcon(frame.importButton, "down")
 
-  frame.exportButton = Frames.CreateButton(frame, "Export", 70, TOOLBAR_BUTTON_HEIGHT, function()
+  frame.exportButton = Frames.CreateButton(frame, "Export", 66, TOOLBAR_BUTTON_HEIGHT, function()
     if ns.ui.ExportWindow then
       ns.ui.ExportWindow:ShowAll()
     end

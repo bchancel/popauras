@@ -17,7 +17,6 @@ local BOX_WIDTH = 200
 local TAB_LABELS = {
   display = "Display",
   trigger = "Trigger",
-  actions = "Actions",
   load = "Load",
   import_export = "Import/Export",
 }
@@ -29,9 +28,6 @@ local STATIC_ENTRIES = {
     "Debug Trigger", "Trinket Slots", "Top Trinket Slot", "Bottom Trinket Slot", "Ignored Trinkets",
     "Manual Cooldown Seconds", "Chat Channels", "Exact Match", "From Player", "Display Seconds",
     "Alert Duration Seconds", "Max Alerts / Combat", "Show Roles", "Role Sounds",
-  } },
-  { tab = "actions", section = "Actions", labels = {
-    "Action", "Action Type", "When", "Target", "Glow Duration", "Sound", "Chat Message",
   } },
   { tab = "load", section = "Load", labels = {
     "Load Aura", "Combat", "Class Filter", "Specializations", "Talent Filter", "Require Talents",
@@ -64,11 +60,15 @@ local function CollectResults(query)
     return results
   end
 
+  if ns.panels.ActionsPanel:Supports(GetSelectedAura()) and
+    ("unit frame glow action target duration"):find(needle, 1, true) then
+    results[#results + 1] = { tab = "display", crumb = "Display", label = "Unit frame glow", glow = true }
+  end
   local displayPanel = ns.panels and ns.panels.DisplayPanel
   if IsTabAvailable("display") and displayPanel and displayPanel.GetSearchEntries then
     for _, entry in ipairs(displayPanel:GetSearchEntries()) do
       local haystack = Normalize(entry.label .. " " .. (entry.section or ""))
-      if haystack:find(needle, 1, true) then
+      if entry.label ~= "Unit frame glow" and haystack:find(needle, 1, true) then
         results[#results + 1] = {
           tab = "display",
           crumb = "Display  \194\183  " .. tostring(entry.section or ""),
@@ -102,6 +102,7 @@ function SettingsSearch:Navigate(result)
   end
   self:HideResults()
   self.frame.input:ClearFocus()
+  if result.glow then ns.panels.ActionsPanel:Open() return end
   ns.db.ui.editorMode = "config"
   ns.db.ui.activeTab = result.tab
   ns.ui.MainWindow:RefreshSelection()

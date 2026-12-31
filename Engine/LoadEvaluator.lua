@@ -449,12 +449,12 @@ end
 
 function LoadEvaluator:Matches(aura)
   if not aura or aura.enabled == false then
-    return false
+    return false, "Disabled"
   end
 
   -- Disabled experimental auras remain saved and editable, but never load.
   if self:GetDisabledFeature(aura) then
-    return false
+    return false, "Feature unavailable"
   end
 
   local load = aura.load or {}
@@ -462,17 +462,17 @@ function LoadEvaluator:Matches(aura)
 
   if load.class and load.class ~= "" and not TableHasAnyEnabled(load.classes) then
     if classToken ~= load.class then
-      return false
+      return false, "Class mismatch"
     end
   end
 
   if TableHasAnyEnabled(load.classes) and not TableHasEnabled(load.classes, classToken) then
-    return false
+    return false, "Class mismatch"
   end
 
   local specIndex = GetPlayerSpecIndex()
   if load.spec and load.spec > 0 and not TableHasAnyEnabled(load.specs) and load.spec ~= specIndex then
-    return false
+    return false, "Specialization mismatch"
   end
 
   if TableHasAnyEnabled(load.specs) then
@@ -486,7 +486,7 @@ function LoadEvaluator:Matches(aura)
       end
     end
     if hasRelevantSpecFilter and not TableHasEnabled(load.specs, specKey) then
-      return false
+      return false, "Specialization mismatch"
     end
   end
 
@@ -496,7 +496,7 @@ function LoadEvaluator:Matches(aura)
     local hasAvailableTalents = next(availableTalents) ~= nil
     for talentKey, enabled in pairs(load.talents) do
       if enabled and (not hasAvailableTalents or availableTalents[talentKey]) and not activeTalents[talentKey] then
-        return false
+        return false, "Missing required talent"
       end
     end
   end
@@ -525,59 +525,59 @@ function LoadEvaluator:Matches(aura)
       end
 
       if savedLoadoutMode == "only" and not loadoutMatches then
-        return false
+        return false, "Requires another loadout"
       end
 
       if savedLoadoutMode == "except" and loadoutMatches then
-        return false
+        return false, "Current loadout excluded"
       end
     end
   end
 
   if load.level and load.level > 0 and UnitLevel("player") < load.level then
-    return false
+    return false, "Below minimum level"
   end
 
   if load.combat == "in" and not InCombatLockdown() then
-    return false
+    return false, "Only in combat"
   end
 
   if load.combat == "out" and InCombatLockdown() then
-    return false
+    return false, "Only out of combat"
   end
 
   if not IsItemEquippedByID(load.equippedItemId) then
-    return false
+    return false, "Required item missing"
   end
 
   if load.equippedItemId == nil or (tonumber(load.equippedItemId or 0) or 0) <= 0 then
     if not IsItemEquippedByName(load.equippedItemName) then
-      return false
+      return false, "Required item missing"
     end
   end
 
   if not MatchesVisibility(load) then
-    return false
+    return false, "Group or zone visibility"
   end
 
   if load.instanceType and load.instanceType ~= "" then
     local _, instanceType = IsInInstance()
     if instanceType ~= load.instanceType then
-      return false
+      return false, "Instance type mismatch"
     end
   end
 
   if load.instanceId and load.instanceId > 0 then
     local instanceId = select(8, GetInstanceInfo())
     if instanceId ~= load.instanceId then
-      return false
+      return false, "Instance ID mismatch"
     end
   end
 
   if load.encounterId and load.encounterId > 0 then
     local encounterId = self:GetCurrentEncounterId()
     if encounterId ~= load.encounterId then
-      return false
+      return false, "Encounter mismatch"
     end
   end
 
@@ -618,8 +618,9 @@ function LoadEvaluator:MatchesWithAncestors(aura)
       visited[auraId] = true
     end
 
-    if not self:Matches(cursor) then
-      return false
+    local matches, reason = self:Matches(cursor)
+    if not matches then
+      return false, reason, cursor
     end
 
     local parentId = cursor.parentId

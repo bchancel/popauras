@@ -644,13 +644,22 @@ function Panel:GetSelectedAura()
   return ns.Registry:GetAura(ns.db.ui.selectedAuraId)
 end
 
-local function ApplyGroupSizeToChildren(groupAura, width, height)
+local function ApplyGroupSizeToChildren(groupAura, width, height, edit)
   local function applyToAura(auraId)
     local childAura = ns.Registry:GetAura(auraId)
     if not childAura then
       return
     end
 
+    for _, key in ipairs({ "display", "position" }) do
+      local old = childAura[key]
+      if old.width ~= width or old.height ~= height then
+        local before = ns.util.Tables.DeepCopy(old)
+        local after = ns.util.Tables.DeepCopy(old)
+        after.width, after.height = width, height
+        table.insert(edit.changes, {owner = childAura, key = key, old = before, new = after})
+      end
+    end
     childAura.display.width = width
     childAura.display.height = height
     childAura.position.width = width
@@ -756,7 +765,7 @@ function Panel:UpdateControlStates()
     frame.iconEdgeCheck,
     frame.iconFinishFlashCheck,
     frame.iconSwipeColorWrap.button, frame.iconSwipeColorWrap.label,
-  }, not isGroup and not isText and isIconAura)
+  }, showIcon and not isGroup and not isText and isIconAura)
 
   SetControlGroupEnabled({ frame.showOnRaidFramesCheck }, showRaidFrameSection)
   SetControlGroupEnabled({
@@ -982,6 +991,10 @@ function Panel:ApplyCurrent()
   if not aura then
     return
   end
+  local edit = ns.ui.EditorTools:BeginEdit(aura)
+  local previousName = aura.name
+  local previousIcon = aura.display.iconOverrideId
+  local previousIconName = aura.display.iconOverrideName
   local isAuraBarList = aura.kind == "aura_bar_list"
   local isNameplateAura = IsNameplateAura(aura)
   local previousGlowWhenActive = aura.display.glowWhenActive == true
@@ -1002,6 +1015,16 @@ function Panel:ApplyCurrent()
     frame.heightWrap.input:SetText(tostring(heightValue))
   end
 
+  local ratio = ns.ui.EditorTools.ratio
+  if ratio and aura.kind == "icon" then
+    if widthValue ~= aura.display.width then
+      heightValue = math.max(1, math.floor(widthValue / ratio + 0.5))
+    elseif heightValue ~= aura.display.height then
+      widthValue = math.max(1, math.floor(heightValue * ratio + 0.5))
+    end
+    frame.widthWrap.input:SetText(tostring(widthValue))
+    frame.heightWrap.input:SetText(tostring(heightValue))
+  end
   aura.display.width = widthValue
   aura.display.height = heightValue
   if frame.widthSlider and frame.heightSlider then
@@ -1013,7 +1036,9 @@ function Panel:ApplyCurrent()
   aura.position.width = aura.display.width
   aura.position.height = aura.display.height
   if aura.kind == "group" or aura.kind == "dynamic_group" then
-    ApplyGroupSizeToChildren(aura, widthValue, heightValue)
+    if edit.before.display.width ~= widthValue or edit.before.display.height ~= heightValue then
+      ApplyGroupSizeToChildren(aura, widthValue, heightValue, edit)
+    end
   end
   aura.position.x = CommitNumeric(frame.xWrap.input, aura.position.x or 0)
   aura.position.y = CommitNumeric(frame.yWrap.input, aura.position.y or 0)
@@ -1208,8 +1233,13 @@ function Panel:ApplyCurrent()
       ns.TriggerBase:InvalidateProviderCaches("aura")
     end
   end
+  ns.ui.EditorTools:Record(edit)
   ns.runtime:RefreshAura(aura.id)
-  ns.ui.AuraTree:Refresh()
+  if ns.ui.HeaderPreview then ns.ui.HeaderPreview:Layout() end
+  if previousName ~= aura.name or previousIcon ~= aura.display.iconOverrideId
+      or previousIconName ~= aura.display.iconOverrideName or ns.ui.AuraTree.filter == "Recent" then
+    ns.ui.AuraTree:Refresh()
+  end
   self:UpdateControlStates()
 end
 
@@ -1558,12 +1588,13 @@ local function ApplyTwoColumnSettingsGrid(section, entries, hint)
   end
 
   local parentWidth = section:GetParent() and section:GetParent():GetWidth() or 764
-  local sectionWidth = math.max(720, (tonumber(parentWidth) or 764) - 44)
+  local sectionWidth = math.max(648, (tonumber(parentWidth) or 764) - 44)
   local contentInset = 4
   local cellGap = 2
   local cellWidth = math.floor((sectionWidth - (contentInset * 2) - cellGap) / 2)
   local headerHeight = 34
-  local rowHeight = 50
+  local rowHeight = 38
+  section.gridRowHeight = rowHeight
 
   section.insetLeft = 22
   section.insetRight = 22
@@ -1670,7 +1701,10 @@ local function ApplyTwoColumnSettingsGrid(section, entries, hint)
     sub:Show()
   end
 
-  local rowsUsed = math.ceil(#visible / 2)
+  -- Primary controls span both columns before the paired detail rows.
+  local wide = 0
+  while visible[wide + 1] and visible[wide + 1].full do wide = wide + 1 end
+  local rowsUsed = wide + math.ceil((#visible - wide) / 2)
   for row = 0, rowsUsed - 1 do
     GetBand(row)
   end
@@ -1678,16 +1712,20 @@ local function ApplyTwoColumnSettingsGrid(section, entries, hint)
     section.settingsGridBands[index]:Hide()
     if section.settingsGridDividers[index] then section.settingsGridDividers[index]:Hide() end
   end
-  if #visible % 2 == 1 and section.settingsGridDividers[rowsUsed] then
+  if (#visible - wide) % 2 == 1 and section.settingsGridDividers[rowsUsed] then
     section.settingsGridDividers[rowsUsed]:Hide()
   end
 
   -- Visible rows, recorded for the settings search (label text is addon-owned).
   section.searchEntries = {}
   for index, entry in ipairs(visible) do
-    local row = math.floor((index - 1) / 2)
-    local column = (index - 1) % 2
+    local row = index <= wide and index - 1 or wide + math.floor((index - wide - 1) / 2)
+    local column = index <= wide and 0 or (index - wide - 1) % 2
     local cell = GetCell(index, row, column)
+    if index <= wide then
+      cell:SetWidth(sectionWidth - 2 * contentInset)
+      section.settingsGridDividers[row + 1]:Hide()
+    end
     section.settingsGridRowByTarget[GetGridEntryTarget(entry)] = row
     local label = GetGridEntryLabel(entry)
     local labelText = label and label.GetText and label:GetText() or nil
@@ -1703,7 +1741,7 @@ local function ApplyTwoColumnSettingsGrid(section, entries, hint)
       entry.widget.input:SetWidth(54)
       entry.widget.input:SetPoint("RIGHT", cell, "RIGHT", -14, 0)
       entry.slider:ClearAllPoints()
-      entry.slider:SetWidth(150)
+      entry.slider:SetWidth(math.max(110, math.min(280, cellWidth - 188)))
       entry.slider:SetPoint("RIGHT", entry.widget.input, "LEFT", -12, 0)
     elseif entry.kind == "input" then
       local width = math.min(entry.width or 90, 190)
@@ -1712,7 +1750,7 @@ local function ApplyTwoColumnSettingsGrid(section, entries, hint)
       entry.widget.input:SetWidth(width)
       entry.widget.input:SetPoint("RIGHT", cell, "RIGHT", -14, 0)
     elseif entry.kind == "dropdown" or entry.kind == "dropdownGear" then
-      local width = hasGear and 150 or 170
+      local width = math.min(hasGear and 150 or 170, cellWidth - (hasGear and 190 or 158))
       PlaceLabel(label, cell, width + gearWidth)
       UIDropDownMenu_SetWidth(entry.widget.dropdown, width)
       entry.widget.dropdown:ClearAllPoints()
@@ -1750,7 +1788,7 @@ local function ApplyTwoColumnSettingsGrid(section, entries, hint)
     if section.settingsGridSubs[index] then section.settingsGridSubs[index]:Hide() end
   end
 
-  local rows = math.max(1, math.ceil(#visible / 2))
+  local rows = math.max(1, rowsUsed)
   local hintHeight = hint and hint:IsShown() and 34 or 0
   local height = headerHeight + (rows * rowHeight) + hintHeight
   section:SetHeight(height)
@@ -1772,12 +1810,12 @@ local function ApplyDisplayTwoColumnGrids(frame, aura, isGroup, isNameplateAura)
   frame.deathRolesLabel:Hide()
 
   local canvasEntries = {
-    { kind = "input", widget = frame.nameInputWrap, width = 260 },
     { kind = "range", widget = frame.widthWrap, slider = frame.widthSlider },
     { kind = "range", widget = frame.heightWrap, slider = frame.heightSlider },
     { kind = "dropdown", widget = frame.orientationWrap, width = 220 },
     { kind = "dropdown", widget = frame.nameplateAnchorWrap, width = 220 },
     { kind = "dropdownGear", widget = frame.anchorWrap, gear = frame.anchorGear, width = 230 },
+    { kind = "input", widget = frame.nameInputWrap, width = 260 },
     { kind = "dropdownGear", widget = frame.strataWrap, gear = frame.layerGear, width = 190 },
     { kind = "input", widget = frame.deathDurationWrap, width = 120 },
     { kind = "input", widget = frame.deathMaxAlertsWrap, width = 120 },
@@ -1800,7 +1838,8 @@ local function ApplyDisplayTwoColumnGrids(frame, aura, isGroup, isNameplateAura)
   local altIconSub = "Spell name, spell ID or texture file ID"
   local hideCDMSub = "Only mapped tracked-buff icons"
   if isIconAura then
-    canvasEntries[#canvasEntries + 1] = { kind = "toggle", control = frame.showIconCheck }
+    table.insert(canvasEntries, 1, { full = true, kind = "toggle", control = frame.showIconCheck,
+      sub = "Swipe and flash follow the icon" })
     canvasEntries[#canvasEntries + 1] = { kind = "toggle", control = frame.hideCDMIconCheck, sub = hideCDMSub }
     canvasEntries[#canvasEntries + 1] = { kind = "input", widget = frame.altIconIdWrap, width = 200, sub = altIconSub }
     canvasEntries[#canvasEntries + 1] = { kind = "toggle", control = frame.iconEdgeCheck }
@@ -1813,6 +1852,17 @@ local function ApplyDisplayTwoColumnGrids(frame, aura, isGroup, isNameplateAura)
   if frame.iconHint and not isNameplateAura then frame.iconHint:Hide() end
   local canvasHint = trigger.type == "death_alert" and frame.deathAlertHint
     or (isIconAura and isNameplateAura and frame.iconHint) or nil
+  local glow = ns.panels.ActionsPanel
+  local count = glow:Count(aura)
+  local relevant = glow:Supports(aura) and (count > 0 or isIconAura or trigger.type == "chat"
+    or trigger.unit == "group" or trigger.type == "death_alert")
+  frame.unitGlow:SetShown(relevant)
+  frame.unitGlowLabel:SetShown(relevant)
+  if relevant then
+    frame.unitGlow:SetText(count > 0 and ("Edit (" .. count .. ")") or "Configure")
+    canvasEntries[#canvasEntries + 1] = { kind = "selector", label = frame.unitGlowLabel,
+      control = frame.unitGlow, width = 110 }
+  end
   ApplyTwoColumnSettingsGrid(frame.canvasSection, canvasEntries, canvasHint)
 
   ApplyTwoColumnSettingsGrid(frame.groupSection, {
@@ -1838,16 +1888,17 @@ local function ApplyDisplayTwoColumnGrids(frame, aura, isGroup, isNameplateAura)
   end
 
   ApplyTwoColumnSettingsGrid(frame.raidFrameSection, {
-    { kind = "toggle", control = frame.showOnRaidFramesCheck },
-    { kind = "toggle", control = frame.raidFrameGlowCheck },
+    { full = true, kind = "toggle", control = frame.showOnRaidFramesCheck },
+    { full = true, kind = "input", widget = frame.raidFrameSizeWrap, width = 100 },
     { kind = "toggle", control = frame.raidFrameDurationCheck },
     { kind = "toggle", control = frame.raidFrameStacksCheck },
-    { kind = "input", widget = frame.raidFrameSizeWrap, width = 100 },
+    { kind = "toggle", control = frame.raidFrameGlowCheck },
     { kind = "dropdown", widget = frame.raidFrameAnchorWrap, width = 210 },
     { kind = "dropdown", widget = frame.raidFrameGrowthWrap, width = 190 },
     { kind = "input", widget = frame.raidFrameXWrap, width = 100 },
     { kind = "input", widget = frame.raidFrameYWrap, width = 100 },
-  }, frame.raidFrameHint)
+  })
+  frame.raidFrameHint:Hide()
 
   -- Name / Duration / Stacks each collapse to one row: the on/off switch, a
   -- one-line summary of the current style, and a gear that opens the full
@@ -1966,12 +2017,13 @@ function Panel:Create(parent)
 
   frame.content = CreateFrame("Frame", nil, frame.scroll)
   frame.content:SetSize(724, 1820)
+  frame.inlineDisplay = ns.ui.Inline:CreateDisplay(frame.content)
   frame.scroll:SetScrollChild(frame.content)
   Frames.ApplyPanelCanvas(frame.content)
   frame:SetScript("OnSizeChanged", function(selfFrame, width)
-    frame.content:SetWidth(math.max(724, (tonumber(width) or selfFrame:GetWidth() or 0) - 28))
+    frame.content:SetWidth(math.max(692, (tonumber(width) or selfFrame:GetWidth() or 0) - 28))
     if Panel.frame == frame and frame.sectionEntries then
-      Panel:LayoutSectionTabs()
+      -- Inline headings stay attached to their rows during window resizing.
       local selectedAura = ns.Registry:GetAura(ns.db.ui.selectedAuraId)
       if selectedAura then
         local selectedTrigger = GetSelectedTrigger(selectedAura)
@@ -1993,6 +2045,10 @@ function Panel:Create(parent)
   frame.hint:Hide()
 
   frame.canvasSection = CreateSection(frame.content, "Look", -36, 480)
+  frame.unitGlowLabel = Frames.CreateLabel(frame.canvasSection, "Unit frame glow", "GameFontNormal")
+  frame.unitGlow = Frames.CreateButton(frame.canvasSection, "Configure", 110, 26, function()
+    ns.panels.ActionsPanel:Open()
+  end)
   frame.canvasSection.expandedHeightAura = 590
   frame.canvasSection.expandedHeightGroup = 352
   frame.canvasSection.expandedHeightNameplate = 430
@@ -2493,10 +2549,10 @@ function Panel:Create(parent)
   ConfigureNumericInput(frame.stacksControls.yWrap.input, 10)
 
   frame.sections = {
+    frame.raidFrameSection,
     frame.canvasSection,
     frame.groupSection,
     frame.iconSection,
-    frame.raidFrameSection,
     frame.nameSection,
     frame.timerSection,
     frame.stacksSection,
@@ -2520,16 +2576,41 @@ function Panel:Create(parent)
     frame.heightSlider:SetValue(tonumber(frame.heightWrap.input:GetText()) or 32)
     frame._popAurasSyncingSliders = false
   end)
-  frame.widthSlider:SetScript("OnValueChanged", function(_, value)
-    if frame._popAurasSyncingSliders or Panel.suppressUpdates then return end
-    frame.widthWrap.input:SetText(tostring(math.floor((value or 20) + 0.5)))
-    Panel:ApplyCurrent()
-  end)
-  frame.heightSlider:SetScript("OnValueChanged", function(_, value)
-    if frame._popAurasSyncingSliders or Panel.suppressUpdates then return end
-    frame.heightWrap.input:SetText(tostring(math.floor((value or 4) + 0.5)))
-    Panel:ApplyCurrent()
-  end)
+  local function WireDimension(slider, input)
+    slider:HookScript("OnMouseDown", function()
+      slider.editing = Panel:GetSelectedAura()
+    end)
+    slider:HookScript("OnValueChanged", function(_, value)
+      if frame._popAurasSyncingSliders or Panel.suppressUpdates then return end
+      input:SetText(tostring(math.floor(value + 0.5)))
+      if slider.editing then
+        slider.pending = true
+        local width = tonumber(frame.widthWrap.input:GetText())
+        local height = tonumber(frame.heightWrap.input:GetText())
+        local ratio = ns.ui.EditorTools.ratio
+        if ratio and width and height then
+          if slider == frame.widthSlider then height = math.floor(width / ratio + 0.5)
+          else width = math.floor(height * ratio + 0.5) end
+        end
+        if frame.inlineDisplay.stage:IsShown() then
+          ns.ui.HeaderPreview:Layout(width, height)
+        end
+      else
+        Panel:ApplyCurrent()
+      end
+    end)
+    slider:HookScript("OnMouseUp", function()
+      local commit = slider.pending and slider.editing == Panel:GetSelectedAura()
+      slider.editing, slider.pending = nil, nil
+      if commit then Panel:ApplyCurrent() end
+    end)
+    slider:HookScript("OnHide", function()
+      if slider.pending then ns.ui.HeaderPreview:Layout() end
+      slider.editing, slider.pending = nil, nil
+    end)
+  end
+  WireDimension(frame.widthSlider, frame.widthWrap.input)
+  WireDimension(frame.heightSlider, frame.heightWrap.input)
   self:WireLiveInput(frame.xWrap.input, function() Panel:ApplyCurrent() end)
   self:WireLiveInput(frame.yWrap.input, function() Panel:ApplyCurrent() end)
   self:WireLiveInput(frame.levelWrap.input, function() Panel:ApplyCurrent() end)
@@ -2945,7 +3026,7 @@ function Panel:RevealSearchResult(sectionKey, row)
   local contentTop = frame.content:GetTop()
   local sectionTop = section:GetTop()
   if contentTop and sectionTop then
-    local offset = (contentTop - sectionTop) + 34 + ((tonumber(row) or 0) * 50) - 60
+    local offset = (contentTop - sectionTop) + 34 + ((tonumber(row) or 0) * (section.gridRowHeight or 50)) - 60
     local maxScroll = frame.scroll:GetVerticalScrollRange() or 0
     frame.scroll:SetVerticalScroll(math.max(0, math.min(maxScroll, offset)))
   end
@@ -2984,13 +3065,16 @@ function Panel:LayoutSections()
     return
   end
 
-  local y = -10
+  local aura = self:GetSelectedAura()
+  if not aura then return end
+  ns.ui.Inline:UpdateDisplay(self.frame, aura)
+  local y = self.frame.inlineDisplay:IsShown() and -(self.frame.inlineDisplay:GetHeight() + 12) or -4
   for _, section in ipairs(self.frame.sections) do
     if section:IsShown() then
       section:ClearAllPoints()
       section:SetPoint("TOPLEFT", section.insetLeft or 0, y)
       section:SetPoint("TOPRIGHT", -(section.insetRight or 0), y)
-      y = y - section:GetHeight() - 22
+      y = y - section:GetHeight() - 6
     end
   end
   local minHeight = self.frame:GetHeight() > 0 and self.frame:GetHeight() or 640
@@ -3330,6 +3414,11 @@ function Panel:Refresh(aura)
   local triggerUnit = trigger.unit or "player"
   local showRaidFramesOption = isIconAura and triggerUnit == "group"
   self.frame.raidFrameSection._popAurasAvailable = showRaidFramesOption
+  self.frame.canvasSection.title:SetText(showRaidFramesOption and "SCREEN" or aura.kind == "bar" and "DIMENSIONS & APPEARANCE" or "APPEARANCE")
+  if self.frame.displayedId ~= aura.id then
+    self.frame.displayedId = aura.id
+    self.frame.scroll:SetVerticalScroll(0)
+  end
   self.frame.groupShowBackgroundCheck:SetShown(false)
   self.frame.groupBackgroundColorWrap.label:SetShown(false)
   self.frame.groupBackgroundColorWrap.button:SetShown(false)

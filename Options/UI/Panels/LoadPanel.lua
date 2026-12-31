@@ -1432,6 +1432,9 @@ function Panel:ApplyCurrent()
   if not aura then
     return
   end
+  local edit = ns.ui.EditorTools:BeginEdit(aura)
+  -- Class chips and the talent picker change the map before calling ApplyCurrent.
+  if self.loadOwner == aura and self.loadBefore then edit.before.load = self.loadBefore end
   aura.load.classes = aura.load.classes or {}
   aura.load.specs = aura.load.specs or {}
   aura.load.talents = aura.load.talents or {}
@@ -1474,7 +1477,16 @@ function Panel:ApplyCurrent()
   if ns.FeatureInventory and ns.FeatureInventory.ScheduleRebuild then
     ns.FeatureInventory:ScheduleRebuild()
   end
-  ns.runtime:RefreshAura(aura.id)
+  ns.ui.EditorTools:Record(edit)
+  self.loadBefore = ns.util.Tables.DeepCopy(aura.load)
+  ns.LoadEvaluator:InvalidateCache()
+  if aura.kind == "group" or aura.kind == "dynamic_group" then
+    ns.runtime:RefreshAll()
+  else
+    ns.runtime:RefreshAuras({ aura.id })
+  end
+  ns.ui.Inline:UpdateLoad(self.frame, aura)
+  ns.ui.MainWindow:RefreshList()
 end
 
 function Panel:RefreshInstanceInformation()
@@ -1506,8 +1518,8 @@ function Panel:RefreshSpecSection(aura)
   self.frame.specChecks = self.frame.specChecks or {}
 
   self.frame.classHeader:ClearAllPoints()
-  self.frame.classHeader:SetPoint("TOPLEFT", self.frame.loadDetails, "BOTTOMLEFT", 0, -18)
-  self.frame.classHeader.title:SetText("CLASS FILTER")
+  self.frame.classHeader:SetPoint("TOPLEFT", self.frame.diagnosis, "BOTTOMLEFT", 0, -10)
+  self.frame.classHeader.title:SetText("CHARACTER")
   Theme.SetText(self.frame.classHeader.title, "navigation")
   self.frame.classToggle:ClearAllPoints()
   self.frame.classToggle:Hide()
@@ -1523,7 +1535,7 @@ function Panel:RefreshSpecSection(aura)
       classChips[#classChips + 1] = check
     end
   end
-  Frames.LayoutChipFlow(self.frame.classSection, classChips, 700)
+
 
   local bottomAnchor = classCollapsed and self.frame.classHeader or self.frame.classSection
 
@@ -1560,11 +1572,14 @@ function Panel:RefreshSpecSection(aura)
     end
   end
 
+  local leftWidth = hasClasses and 336 or 700
+  self.frame.classHeader:SetWidth(leftWidth)
+  self.frame.classSection:SetWidth(leftWidth)
+  local classRowsHeight = Frames.LayoutChipFlow(self.frame.classSection, classChips, leftWidth)
   self.frame.specHeader:ClearAllPoints()
   self.frame.specSection:ClearAllPoints()
   if hasClasses and not classCollapsed then
-    self.frame.specHeader:SetPoint("TOPLEFT", self.frame.classSection, "BOTTOMLEFT", 0, -12)
-    self.frame.specHeader:SetText("Specializations")
+    self.frame.specHeader:SetPoint("TOPLEFT", self.frame.classHeader, "TOPLEFT", 364, 0)
     self.frame.specHeader:Show()
     self.frame.specToggle:Hide()
     self.frame.specSection:SetPoint("TOPLEFT", self.frame.specHeader, "BOTTOMLEFT", 0, -8)
@@ -1573,8 +1588,9 @@ function Panel:RefreshSpecSection(aura)
     for index = 1, specIndex do
       specChips[#specChips + 1] = self.frame.specChecks[index]
     end
-    Frames.LayoutChipFlow(self.frame.specSection, specChips, 700)
-    bottomAnchor = self.frame.specSection
+    local specRowsHeight = Frames.LayoutChipFlow(self.frame.specSection, specChips, 336)
+    -- Keep the next section left-aligned below the taller chip column.
+    self.frame.classSection:SetHeight(math.max(classRowsHeight, specRowsHeight))
   else
     self.frame.specHeader:Hide()
     self.frame.specToggle:Hide()
@@ -1622,14 +1638,14 @@ function Panel:RefreshTalentSection(aura, topAnchor)
   end
 
   self.frame.talentEnabledCheck:ClearAllPoints()
-  self.frame.talentEnabledCheck:SetPoint("LEFT", self.frame.talentCells[1], "LEFT", 14, 0)
+  self.frame.talentEnabledCheck:SetPoint("LEFT", self.frame.talentCells[1], "LEFT", 14, 18)
   self.frame.talentEnabledCheck:SetChecked(load.talent == true)
   self.frame.talentEnabledCheck:Show()
 
   local groups, talentReason = BuildTalentOptions(load)
   local talentCanConfigure = load.talent == true and groups and #groups > 0
   self.frame.talentGear:ClearAllPoints()
-  self.frame.talentGear:SetPoint("RIGHT", self.frame.talentCells[1], "RIGHT", -10, 0)
+  self.frame.talentGear:SetPoint("RIGHT", self.frame.talentCells[1], "RIGHT", -10, 18)
   self.frame.talentGear:SetShown(talentCanConfigure == true)
   if talentCanConfigure then
     self.frame.talentGear:SetScript("OnClick", function()
@@ -1638,8 +1654,8 @@ function Panel:RefreshTalentSection(aura, topAnchor)
   end
 
   self.frame.talentHint:ClearAllPoints()
-  self.frame.talentHint:SetPoint("LEFT", self.frame.talentCells[2], "LEFT", 14, 0)
-  self.frame.talentHint:SetPoint("RIGHT", self.frame.talentCells[2], "RIGHT", -14, 0)
+  self.frame.talentHint:SetPoint("LEFT", self.frame.talentCells[1], "LEFT", 14, -17)
+  self.frame.talentHint:SetPoint("RIGHT", self.frame.talentCells[1], "RIGHT", -14, -17)
   if load.talent ~= true then
     self.frame.talentHint:SetText("Optional talent requirements are off.")
   elseif not groups or #groups == 0 then
@@ -1653,30 +1669,18 @@ function Panel:RefreshTalentSection(aura, topAnchor)
   self.frame.talentHint:Show()
   Theme.UpdateToggle(self.frame.talentEnabledCheck)
 
-  self.frame.savedLoadoutHeader:ClearAllPoints()
-  self.frame.savedLoadoutHeader:SetPoint("TOPLEFT", self.frame.talentCells[1], "BOTTOMLEFT", 0, -18)
-  self.frame.savedLoadoutHeader:SetText("TALENT LAYOUTS")
-  self.frame.savedLoadoutHeader:Show()
-  self.frame.savedLoadoutDivider:ClearAllPoints()
-  self.frame.savedLoadoutDivider:SetPoint("TOPLEFT", self.frame.savedLoadoutHeader, "BOTTOMLEFT", 0, -6)
-  self.frame.savedLoadoutDivider:SetWidth(700)
-  self.frame.savedLoadoutDivider:Show()
-
-  for index, cell in ipairs(self.frame.savedLoadoutToggleCells) do
-    cell:ClearAllPoints()
-    cell:SetPoint("TOPLEFT", self.frame.savedLoadoutDivider, "BOTTOMLEFT", (index - 1) * 351, -4)
-    cell:Show()
-  end
-
+  -- The two filters share a row and keep their own hints and settings.
+  self.frame.savedLoadoutHeader:Hide()
+  self.frame.savedLoadoutDivider:Hide()
   local savedLoadoutEnabled = load.savedLoadoutMode == "only" or load.savedLoadoutMode == "except"
   self.frame.savedLoadoutEnabledCheck:ClearAllPoints()
-  self.frame.savedLoadoutEnabledCheck:SetPoint("LEFT", self.frame.savedLoadoutToggleCells[1], "LEFT", 14, 0)
+  self.frame.savedLoadoutEnabledCheck:SetPoint("LEFT", self.frame.talentCells[2], "LEFT", 14, 18)
   self.frame.savedLoadoutEnabledCheck:SetChecked(savedLoadoutEnabled)
   self.frame.savedLoadoutEnabledCheck:Show()
   Theme.UpdateToggle(self.frame.savedLoadoutEnabledCheck)
 
   self.frame.savedLoadoutToggleHint:ClearAllPoints()
-  self.frame.savedLoadoutToggleHint:SetPoint("LEFT", self.frame.savedLoadoutToggleCells[2], "LEFT", 14, 0)
+  self.frame.savedLoadoutToggleHint:SetPoint("LEFT", self.frame.talentCells[2], "LEFT", 14, -17)
   self.frame.savedLoadoutToggleHint:SetText(
     savedLoadoutEnabled and "Only configured character layouts are evaluated."
       or "Character layout filtering is off.")
@@ -1696,8 +1700,8 @@ function Panel:RefreshTalentSection(aura, topAnchor)
       local column = (index - 1) % 2
       local row = math.floor((index - 1) / 2)
       cell:ClearAllPoints()
-      cell:SetPoint("TOPLEFT", self.frame.savedLoadoutDivider, "BOTTOMLEFT",
-        column * 351, -54 - (row * 50))
+      cell:SetPoint("TOPLEFT", self.frame.talentCells[1], "BOTTOMLEFT",
+        column * 351, -2 - (row * 50))
       cell:Show()
     end
     self.frame.savedLoadoutModeLabel:ClearAllPoints()
@@ -1750,16 +1754,18 @@ function Panel:RefreshTalentSection(aura, topAnchor)
   self.frame.equippedItemResolved:Hide()
   local instanceInfoAnchor = savedLoadoutEnabled
     and self.frame.savedLoadoutCells[3]
-    or self.frame.savedLoadoutToggleCells[1]
+    or self.frame.talentCells[1]
+  self.frame.loadDetails:ClearAllPoints()
+  self.frame.loadDetails:SetPoint("TOPLEFT", instanceInfoAnchor, "BOTTOMLEFT", 0, -18)
   self.frame.instanceInfoRoot:ClearAllPoints()
-  self.frame.instanceInfoRoot:SetPoint(
-    "TOPLEFT", instanceInfoAnchor, "BOTTOMLEFT", 0, -18)
+  self.frame.instanceInfoRoot:SetPoint("TOPLEFT", self.frame.loadDetails, "BOTTOMLEFT", 0, -18)
   self.frame.instanceInfoRoot:Show()
-  self.frame.content:SetHeight(math.max(
-    956 + classHeight + specHeight + (savedLoadoutEnabled and 100 or 0)
-      + self.frame.instanceInfoRoot:GetHeight() + featureNoticeHeight,
-    self.frame.scroll:GetHeight() or 0
-  ))
+  local top = self.frame.content:GetTop()
+  local bottom = self.frame.instanceInfoRoot:GetBottom()
+  local height = top and bottom and top > bottom and (top - bottom + 24)
+    or (1110 + classHeight + specHeight + (savedLoadoutEnabled and 100 or 0)
+      + self.frame.instanceInfoRoot:GetHeight() + featureNoticeHeight)
+  self.frame.content:SetHeight(math.max(height, self.frame.scroll:GetHeight() or 0))
 end
 function Panel:ShowTalentPicker(aura, groups)
   local frame = self.frame
@@ -1885,22 +1891,20 @@ local function RefreshCompactLoadSummary(frame, aura)
 end
 
 local function CreateCompactLoadControls(frame)
+  frame.diagnosis = ns.ui.Inline:CreateLoad(frame.content)
   frame.loadRulesRow = CreateFrame("Frame", nil, frame.content)
-  frame.loadRulesRow:SetSize(700, 34)
+  frame.loadRulesRow:SetSize(700, 38)
   Theme.StyleSurface(frame.loadRulesRow, "transparent", "transparent")
-
-  frame.loadRulesTitle = Frames.CreateLabel(frame.loadRulesRow, "LOAD", "GameFontNormal", "controlSmall")
-  frame.loadRulesTitle:SetPoint("TOPLEFT", 4, -7)
-  Theme.SetText(frame.loadRulesTitle, "navigation")
-  frame.loadRulesDivider = frame.loadRulesRow:CreateTexture(nil, "BORDER")
-  frame.loadRulesDivider:SetPoint("TOPLEFT", 0, -30)
-  frame.loadRulesDivider:SetPoint("TOPRIGHT", 0, -30)
-  frame.loadRulesDivider:SetHeight(1)
-  Theme.SetTexture(frame.loadRulesDivider, "border")
 
   frame.enabledCheck:SetParent(frame.loadRulesRow)
   frame.enabledCheck:ClearAllPoints()
-  frame.enabledCheck:SetPoint("TOPRIGHT", -8, -3)
+  frame.enabledCheck:SetPoint("LEFT", 4, 0)
+  frame.loadRulesDivider = frame.loadRulesRow:CreateTexture(nil, "BORDER")
+  frame.loadRulesDivider:SetTexture("Interface\\Buttons\\WHITE8x8")
+  frame.loadRulesDivider:SetPoint("LEFT", frame.enabledCheck.Text, "RIGHT", 14, 0)
+  frame.loadRulesDivider:SetPoint("RIGHT")
+  frame.loadRulesDivider:SetHeight(1)
+  Theme.SetTexture(frame.loadRulesDivider, "border")
 
   frame.generalCell = frame.loadRulesRow:CreateTexture(nil, "BACKGROUND", nil, -2)
   frame.generalCell:SetTexture("Interface\\Buttons\\WHITE8x8")
@@ -1934,7 +1938,7 @@ local function CreateCompactLoadControls(frame)
   frame.visibilitySummary:Hide()
   frame.visibilityGear:Hide()
   frame.loadDetails = CreateFrame("Frame", nil, frame.conditionsRoot)
-  frame.loadDetails:SetSize(700, 322)
+  frame.loadDetails:SetSize(700, 264)
   frame.loadDetails:SetPoint("TOPLEFT", frame.loadRulesRow, "BOTTOMLEFT", 0, -18)
 
   local function CreateInlineHeader(text, y)
@@ -1942,8 +1946,9 @@ local function CreateCompactLoadControls(frame)
     label:SetPoint("TOPLEFT", 4, y - 7)
     Theme.SetText(label, "navigation")
     local divider = frame.loadDetails:CreateTexture(nil, "BORDER")
-    divider:SetPoint("TOPLEFT", 0, y - 30)
-    divider:SetPoint("TOPRIGHT", 0, y - 30)
+    divider:SetTexture("Interface\\Buttons\\WHITE8x8")
+    divider:SetPoint("LEFT", label, "RIGHT", 12, 0)
+    divider:SetPoint("RIGHT", frame.loadDetails, "TOPRIGHT", 0, y - 14)
     divider:SetHeight(1)
     Theme.SetTexture(divider, "border")
     return label, divider
@@ -1959,9 +1964,9 @@ local function CreateCompactLoadControls(frame)
       local row = math.floor((index - 1) / columns)
       local cell = frame.loadDetails:CreateTexture(nil, "BACKGROUND", nil, -2)
       cell:SetTexture("Interface\\Buttons\\WHITE8x8")
-      cell:SetPoint("TOPLEFT", column * (cellWidth + gap), top - (row * 50))
-      cell:SetSize(cellWidth, 48)
-      Theme.SetTexture(cell, "canvasAlt")
+      cell:SetPoint("TOPLEFT", column * (cellWidth + gap), top - (row * 40))
+      cell:SetSize(cellWidth, 38)
+      Theme.SetTexture(cell, row % 2 == 0 and "rowOdd" or "rowEven")
       cells[index] = cell
     end
     frame[prefix .. "Cells"] = cells
@@ -1969,7 +1974,7 @@ local function CreateCompactLoadControls(frame)
   end
 
   frame.generalInlineHeader = CreateInlineHeader("GENERAL", 0)
-  local generalCells = CreateInlineCells("generalInline", -34, 6)
+  local generalCells = CreateInlineCells("generalInline", -28, 6)
   frame.combatInlineLabel = Frames.CreateLabel(frame.conditionsRoot, "Combat", "GameFontNormal", "control")
   local generalFields = {
     { label = frame.combatInlineLabel, control = frame.combatDropDown, kind = "dropdown" },
@@ -2001,8 +2006,8 @@ local function CreateCompactLoadControls(frame)
     field.control:Show()
   end
 
-  frame.visibilityInlineHeader = CreateInlineHeader("VISIBILITY", -190)
-  local visibilityCells = CreateInlineCells("visibilityInline", -224, 8, 4)
+  frame.visibilityInlineHeader = CreateInlineHeader("VISIBILITY", -154)
+  local visibilityCells = CreateInlineCells("visibilityInline", -182, 8, 4)
   frame.visibilitySection:SetParent(frame.loadDetails)
   frame.visibilitySection:ClearAllPoints()
   frame.visibilitySection:SetAllPoints(frame.loadDetails)
@@ -2192,9 +2197,10 @@ function Panel:Create(parent)
     frame.classChecks[classToken] = Frames.CreateChip(frame.classSection, classInfo.className)
   end
 
-  frame.specHeader = Frames.CreateLabel(frame.conditionsRoot, "", "GameFontNormal")
+  frame.specHeader = Frames.CreateSectionHeader(frame.conditionsRoot, "Specializations", 336)
+  Theme.SetText(frame.specHeader.title, "navigation")
   frame.specSection = CreateFrame("Frame", nil, frame.conditionsRoot)
-  frame.specSection:SetSize(700, 24)
+  frame.specSection:SetSize(336, 24)
   frame.specToggle = Frames.CreateButton(frame.conditionsRoot, "v", 22, 20, function()
     frame.collapsedSections.spec = not frame.collapsedSections.spec
     local aura = ns.Registry:GetAura(ns.db.ui.selectedAuraId)
@@ -2211,8 +2217,8 @@ function Panel:Create(parent)
   for index = 1, 2 do
     local cell = frame.conditionsRoot:CreateTexture(nil, "BACKGROUND", nil, -2)
     cell:SetTexture("Interface\\Buttons\\WHITE8x8")
-    cell:SetSize(349, 48)
-    Theme.SetTexture(cell, "canvasAlt")
+    cell:SetSize(349, 80)
+    Theme.SetTexture(cell, "rowOdd")
     frame.talentCells[index] = cell
   end
   frame.talentGear = Frames.CreateGearButton(
@@ -2224,7 +2230,9 @@ function Panel:Create(parent)
   frame.talentHeader = Frames.CreateLabel(frame.conditionsRoot, "Talent Filter", "GameFontNormal")
   frame.talentEnabledCheck = Frames.CreateLabeledToggle(frame.conditionsRoot, "Require Talents")
   frame.talentHint = Frames.CreateLabel(frame.conditionsRoot, "", "GameFontHighlightSmall")
-  frame.talentHint:SetWidth(700)
+  frame.talentHint:SetWidth(320)
+  frame.talentHint:SetWordWrap(true)
+  frame.talentHint:SetMaxLines(3)
   frame.talentHint:SetJustifyH("LEFT")
   Theme.ApplyTypography(frame.talentHeader, "controlSmall")
   Theme.SetText(frame.talentHeader, "navigation")
@@ -2243,15 +2251,6 @@ function Panel:Create(parent)
   frame.savedLoadoutHeader = Frames.CreateLabel(frame.conditionsRoot, "Talent Layouts", "GameFontNormal")
   frame.savedLoadoutModeLabel = Frames.CreateLabel(frame.conditionsRoot, "Mode", "GameFontNormal")
   frame.savedLoadoutModeDropDown = Frames.CreateDropdown(frame.conditionsRoot, 190)
-  frame.savedLoadoutToggleCells = {}
-  for index = 1, 2 do
-    local cell = frame.conditionsRoot:CreateTexture(nil, "BACKGROUND", nil, -2)
-    cell:SetTexture("Interface\\Buttons\\WHITE8x8")
-    cell:SetSize(349, 48)
-    Theme.SetTexture(cell, "canvasAlt")
-    frame.savedLoadoutToggleCells[index] = cell
-  end
-
   frame.savedLoadoutCaptureButton = Frames.CreateButton(frame.conditionsRoot, "Refresh Layouts", 160, 22, function() end)
   Frames.StyleSecondaryButton(frame.savedLoadoutCaptureButton)
   frame.savedLoadoutPickerButton = Frames.CreateButton(frame.conditionsRoot, "Choose Layouts", 160, 22, function() end)
@@ -2400,7 +2399,7 @@ function Panel:Create(parent)
   frame.encounterIdInput = Frames.CreateInput(frame.conditionsRoot, 78, 24)
   frame.encounterIdInput:SetMaxLetters(10)
 
-  frame.equippedItemLabel = Frames.CreateLabel(frame.conditionsRoot, "Only Load If Item Equipped", "GameFontNormal")
+  frame.equippedItemLabel = Frames.CreateLabel(frame.conditionsRoot, "Equipped item", "GameFontNormal")
   frame.equippedItemLabel:SetPoint("TOPLEFT", frame.levelInput, "BOTTOMLEFT", 0, -18)
   frame.equippedItemInput = Frames.CreateInput(frame.conditionsRoot, 240, 24)
   frame.equippedItemInput:SetPoint("TOPLEFT", frame.equippedItemLabel, "BOTTOMLEFT", 0, -6)
@@ -2597,13 +2596,17 @@ function Panel:Refresh(aura)
   self.frame.featureDisabledNotice:SetShown(featureDisabledNotice ~= nil)
   self.frame.featureDisabledNotice.text:SetText(
     featureDisabledNotice and ("|cffff6b78Feature disabled|r\n" .. featureDisabledNotice) or "")
-  self.frame.loadRulesRow:ClearAllPoints()
-  if featureDisabledNotice then
-    self.frame.loadRulesRow:SetPoint(
-      "TOPLEFT", self.frame.featureDisabledNotice, "BOTTOMLEFT", 0, -16)
-  else
-    self.frame.loadRulesRow:SetPoint("TOPLEFT", self.frame.content, "TOPLEFT", 16, -16)
+  if self.frame.displayedId ~= aura.id then
+    self.frame.displayedId = aura.id
+    self.frame.scroll:SetVerticalScroll(0)
   end
+  self.frame.diagnosis:ClearAllPoints()
+  self.frame.loadRulesRow:ClearAllPoints()
+  self.frame.loadRulesRow:SetPoint("TOPLEFT", self.frame.content, "TOPLEFT", 16, -2)
+  self.frame.featureDisabledNotice:ClearAllPoints()
+  self.frame.featureDisabledNotice:SetPoint("TOPLEFT", self.frame.loadRulesRow, "BOTTOMLEFT", 0, -4)
+  local first = featureDisabledNotice and self.frame.featureDisabledNotice or self.frame.loadRulesRow
+  self.frame.diagnosis:SetPoint("TOPLEFT", first, "BOTTOMLEFT", 0, -4)
   aura.load.classes = EnsureMap(aura.load.classes)
   aura.load.specs = EnsureMap(aura.load.specs)
   aura.load.talents = EnsureMap(aura.load.talents)
@@ -2611,6 +2614,7 @@ function Panel:Refresh(aura)
   aura.load.savedLoadoutMode = NormalizeSavedLoadoutMode(aura.load.savedLoadoutMode)
   PruneSpecSelections(aura.load)
   local visibilitySelection = GetVisibilitySelection(aura.load or {})
+  ns.ui.Inline:UpdateLoad(self.frame, aura)
   self.frame.enabledCheck:SetChecked(aura.enabled ~= false)
   self.frame.levelInput:SetText((aura.load.level and aura.load.level > 0) and tostring(aura.load.level) or "")
   self.frame.instanceIdInput:SetText((aura.load.instanceId and aura.load.instanceId > 0) and tostring(aura.load.instanceId) or "")
@@ -2656,8 +2660,10 @@ function Panel:Refresh(aura)
   Theme.UpdateToggle(self.frame.talentEnabledCheck)
   if not loadEnabled then
     local featureNoticeHeight = self.frame.featureDisabledNotice:IsShown() and 72 or 0
-    self.frame.content:SetHeight(math.max(160 + featureNoticeHeight, self.frame:GetHeight() or 0))
+    self.frame.content:SetHeight(math.max(314 + featureNoticeHeight, self.frame:GetHeight() or 0))
     self.frame.scroll:SetVerticalScroll(0)
   end
+  self.loadOwner = aura
+  self.loadBefore = ns.util.Tables.DeepCopy(aura.load)
   self.suppressUpdates = false
 end

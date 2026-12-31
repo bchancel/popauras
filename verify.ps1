@@ -40,9 +40,9 @@ if ($tocText -notmatch '(?m)^## Interface:\s*120100,\s*120107,\s*120200\s*$' -or
     $optionsTocText -notmatch '(?m)^## Interface:\s*120100,\s*120107,\s*120200\s*$') {
     throw "Core and options TOCs must target interfaces 120100, 120107 and 120200"
 }
-if ($tocText -notmatch '(?m)^## Version:\s*12\.2\.0\s*$' -or
-    $optionsTocText -notmatch '(?m)^## Version:\s*12\.2\.0\s*$') {
-    throw "Core and options metadata are not aligned to release 12.2.0"
+if ($tocText -notmatch '(?m)^## Version:\s*12\.2\.1\s*$' -or
+    $optionsTocText -notmatch '(?m)^## Version:\s*12\.2\.1\s*$') {
+    throw "Core and options metadata are not aligned to release 12.2.1"
 }
 if ($optionsTocText -notmatch '(?m)^## LoadOnDemand:\s*1\s*$' -or
     $optionsTocText -notmatch '(?m)^## Dependencies:\s*PopAuras\s*$') {
@@ -718,9 +718,9 @@ if ($displayPanelText -notmatch 'ApplyTwoColumnSettingsGrid' -or
     $displayPanelText -notmatch 'cell:SetSize\(cellWidth, rowHeight\)' -or
     $displayPanelText -notmatch 'section\.insetLeft = 22' -or
     $displayPanelText -notmatch 'cellGap = 2' -or
-    $displayPanelText -notmatch 'math\.floor\(\(index - 1\) / 2\)' -or
-    $displayPanelText -notmatch 'column = \(index - 1\) % 2') {
-    throw "Display configuration does not use a strict two-column settings grid"
+    $displayPanelText -notmatch 'wide \+ math\.floor\(\(index - wide - 1\) / 2\)' -or
+    $displayPanelText -notmatch 'column = index <= wide and 0 or \(index - wide - 1\) % 2') {
+    throw "Display configuration does not use a two-column settings grid with full-width primary rows"
 }
 if ($displayPanelText -notmatch 'frame\.summary:Hide\(\)' -or
     $displayPanelText -notmatch 'frame\.hint:Hide\(\)' -or
@@ -834,7 +834,7 @@ if ($savedLoadoutCreateIndex -lt 0 -or $savedLoadoutWidthIndex -lt $savedLoadout
 }
 if ($loadPanelText -notmatch 'frame\.loadDetails' -or
     $loadPanelText -notmatch 'CreateInlineCells\("generalInline"' -or
-    $loadPanelText -notmatch 'CreateInlineCells\("visibilityInline",\s*-224,\s*8,\s*4\)' -or
+    $loadPanelText -notmatch 'CreateInlineCells\("visibilityInline",\s*-182,\s*8,\s*4\)' -or
     $loadPanelText -notmatch 'math\.ceil\(#CLASS_ORDER / 4\)' -or
     $loadPanelText -notmatch 'frame\.classCells' -or
     $loadPanelText -notmatch 'frame\.talentGear' -or
@@ -941,7 +941,8 @@ if ($framesText -notmatch 'function Frames\.CreateScrollPanel' -or
     throw "Shared scroll-panel creation or scrollbar styling is missing"
 }
 if ($mainWindowText -notmatch 'SetResizable\(true\)' -or
-    $mainWindowText -notmatch 'SetResizeBounds\(1100,\s*640,\s*1700,\s*1050\)' -or
+    $mainWindowText -notmatch 'SetResizeBounds\(820,\s*500,\s*1064,\s*590\)' -or
+    $mainWindowText -match 'frame\.compactSize' -or
     $mainWindowText -notmatch 'ns\.db\.ui\.window\.width' -or
     $mainWindowText -notmatch 'ns\.db\.ui\.window\.height') {
     throw "Main window resizing is missing bounds or persistent dimensions"
@@ -1026,7 +1027,7 @@ if ($auraTreeText -notmatch 'row\.groupIndicator' -or
 }
 if ($auraTreeText -notmatch 'row:SetPoint\("TOPLEFT",\s*indent,\s*-yOffset\)' -or
     $auraTreeText -notmatch 'row:SetWidth\(rowWidth\)' -or
-    $auraTreeText -notmatch 'row:SetSize\(272,\s*Theme\.layout\.auraRowHeight\)' -or
+    $auraTreeText -notmatch 'row:SetSize\(248,\s*Theme\.layout\.auraRowHeight\)' -or
     $auraTreeText -notmatch 'yOffset\s*=\s*yOffset\s*\+\s*Theme\.layout\.auraRowStep') {
     throw "Aura cards are missing full-row child indentation or compact vertical spacing"
 }

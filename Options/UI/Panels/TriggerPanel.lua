@@ -782,6 +782,7 @@ function Panel:ApplyTriggerType(triggerType)
     return
   end
 
+  local edit = ns.ui.EditorTools:BeginEdit(aura)
   local triggers = EnsureAuraTriggers(aura)
   local trigger, triggerIndex = self:GetSelectedTrigger(aura)
   trigger = trigger or Tables.DeepCopy(ns.Defaults.baseTrigger)
@@ -797,6 +798,7 @@ function Panel:ApplyTriggerType(triggerType)
     ns.FeatureInventory:ScheduleRebuild()
   end
 
+  ns.ui.EditorTools:Record(edit)
   ns.runtime:RefreshAura(aura.id)
   if ns.CooldownManager and ns.CooldownManager.ApplyVisibilityOverrides then
     ns.CooldownManager:ApplyVisibilityOverrides()
@@ -815,6 +817,7 @@ function Panel:ApplyCurrent()
     return
   end
 
+  local edit = ns.ui.EditorTools:BeginEdit(aura)
   local triggers = EnsureAuraTriggers(aura)
   local trigger, triggerIndex = self:GetSelectedTrigger(aura)
   trigger = trigger or Tables.DeepCopy(ns.Defaults.baseTrigger)
@@ -1087,6 +1090,7 @@ function Panel:ApplyCurrent()
   if ns.FeatureInventory and ns.FeatureInventory.ScheduleRebuild then
     ns.FeatureInventory:ScheduleRebuild()
   end
+  ns.ui.EditorTools:Record(edit)
   ns.runtime:RefreshAura(aura.id)
   if ns.CooldownManager and ns.CooldownManager.ApplyVisibilityOverrides then
     ns.CooldownManager:ApplyVisibilityOverrides()
@@ -1115,12 +1119,14 @@ function Panel:Create(parent)
   frame.triggerSelectLabel:SetPoint("TOPLEFT", 16, -20)
   frame.triggerSelectDropDown = Frames.CreateDropdown(frame, 220)
   frame.triggerSelectDropDown:SetPoint("TOPLEFT", frame.triggerSelectLabel, "BOTTOMLEFT", -14, -4)
-  frame.addTriggerButton = Frames.CreateButton(frame, "Add Trigger", 108, 22, function()
+  frame.addTriggerButton = Frames.CreateEditorIcon(frame, "add", "Add New Trigger")
+  frame.addTriggerButton:SetScript("OnClick", function()
     local aura = ns.Registry:GetAura(ns.db.ui.selectedAuraId)
     if not aura then
       return
     end
     local triggers = EnsureAuraTriggers(aura)
+    local edit = ns.ui.EditorTools:BeginEdit(aura)
     local newTrigger = Tables.DeepCopy(ns.Defaults.baseTrigger)
     newTrigger.mode = "never"
     ns.Defaults:ApplyTriggerDefaults(newTrigger)
@@ -1135,11 +1141,11 @@ function Panel:Create(parent)
     if ns.FeatureInventory and ns.FeatureInventory.ScheduleRebuild then
       ns.FeatureInventory:ScheduleRebuild()
     end
+    ns.ui.EditorTools:Record(edit)
     ns.runtime:RefreshAura(aura.id)
     ns.ui.MainWindow:RefreshSelection()
   end)
   frame.addTriggerButton:SetPoint("LEFT", frame.triggerSelectDropDown, "RIGHT", 6, 0)
-  Frames.StyleSecondaryButton(frame.addTriggerButton)
   frame.removeTriggerButton = Frames.CreateButton(frame, "Remove", 82, 22, function()
     local aura = ns.Registry:GetAura(ns.db.ui.selectedAuraId)
     local triggers = aura and EnsureAuraTriggers(aura) or nil
@@ -1147,6 +1153,7 @@ function Panel:Create(parent)
     if not aura or not triggers or #triggers <= 1 or not index then
       return
     end
+    local edit = ns.ui.EditorTools:BeginEdit(aura)
     table.remove(triggers, index)
     ns.db.ui.selectedTriggerIndex = math.max(1, math.min(index, #triggers))
     if ns.TriggerBase and ns.TriggerBase.InvalidateProviderCaches then
@@ -1155,13 +1162,14 @@ function Panel:Create(parent)
     if ns.FeatureInventory and ns.FeatureInventory.ScheduleRebuild then
       ns.FeatureInventory:ScheduleRebuild()
     end
+    ns.ui.EditorTools:Record(edit)
     ns.runtime:RefreshAura(aura.id)
     ns.ui.MainWindow:RefreshSelection()
   end)
   frame.removeTriggerButton:SetPoint("LEFT", frame.addTriggerButton, "RIGHT", 6, 0)
   Frames.StyleSecondaryButton(frame.removeTriggerButton)
 
-  frame.typeLabel = Frames.CreateLabel(frame, "Trigger Type", "GameFontNormal")
+  frame.typeLabel = Frames.CreateLabel(frame, "Source", "GameFontNormal")
   frame.typeLabel:SetPoint("TOPLEFT", frame.triggerSelectDropDown, "BOTTOMLEFT", 14, -14)
   frame.typeDropDown = Frames.CreateDropdown(frame, 180, function(self, level)
     for value, label in pairs(triggerTypes) do
@@ -1177,7 +1185,7 @@ function Panel:Create(parent)
   end)
   frame.typeDropDown:SetPoint("TOPLEFT", frame.typeLabel, "BOTTOMLEFT", -14, -4)
 
-  frame.opLabel = Frames.CreateLabel(frame, "Trigger Logic", "GameFontNormal")
+  frame.opLabel = Frames.CreateLabel(frame, "Logic", "GameFontNormal")
   frame.opLabel:SetPoint("TOPLEFT", frame.typeDropDown, "BOTTOMLEFT", 14, -16)
   frame.opDropDown = Frames.CreateDropdown(frame, 120, function(self, level)
     for _, value in ipairs({ "AND", "OR" }) do
@@ -1207,13 +1215,13 @@ function Panel:Create(parent)
   frame.trinketGrowthLabel = Frames.CreateLabel(frame, "Grow Direction", "GameFontNormal")
   frame.trinketGrowthDropDown = Frames.CreateDropdown(frame, 140)
   frame.trinketIgnoreLabel = Frames.CreateLabel(frame, "Ignored Trinkets", "GameFontNormal")
-  frame.trinketIgnoreInput = Frames.CreateInput(frame, 360, 24)
+  frame.trinketIgnoreInput = Frames.CreateInput(frame, 184, 24)
   frame.trinketIgnoreHint = Frames.CreateLabel(
     frame,
     "Comma-, semicolon-, or line-separated item names and item IDs.",
     "GameFontDisableSmall"
   )
-  frame.trinketIgnoreHint:SetWidth(420)
+  frame.trinketIgnoreHint:SetWidth(300)
   UpdateTrinketTriggerLayout(frame, false)
   frame.trinketSlotsLabel:Hide()
   frame.trinketTopCheck:Hide()
@@ -1425,8 +1433,8 @@ function Panel:Create(parent)
   end)
   frame.auraTypeDropDown:SetPoint("TOPLEFT", frame.auraTypeLabel, "BOTTOMLEFT", -14, -4)
 
-  frame.auraFilterLabel = Frames.CreateLabel(frame, "Aura Filter", "GameFontNormal")
-  frame.auraFilterLabel:SetPoint("TOPLEFT", frame.auraTypeDropDown, "BOTTOMLEFT", 14, -10)
+  frame.auraFilterLabel = Frames.CreateLabel(frame, "Match", "GameFontNormal")
+  frame.auraFilterLabel:SetPoint("TOPLEFT", frame.auraTypeLabel, "TOPLEFT", 336, 0)
   frame.auraFilterDropDown = Frames.CreateDropdown(frame, 160, function(self, level)
     for _, option in ipairs(auraFilterValues) do
       local info = UIDropDownMenu_CreateInfo()
@@ -1441,8 +1449,8 @@ function Panel:Create(parent)
   end)
   frame.auraFilterDropDown:SetPoint("TOPLEFT", frame.auraFilterLabel, "BOTTOMLEFT", -14, -4)
 
-  frame.auraUnitLabel = Frames.CreateLabel(frame, "Aura Unit", "GameFontNormal")
-  frame.auraUnitLabel:SetPoint("TOPLEFT", frame.auraFilterDropDown, "BOTTOMLEFT", 14, -10)
+  frame.auraUnitLabel = Frames.CreateLabel(frame, "Unit", "GameFontNormal")
+  frame.auraUnitLabel:SetPoint("TOPLEFT", frame.auraTypeDropDown, "BOTTOMLEFT", 14, -10)
   frame.auraUnitDropDown = Frames.CreateDropdown(frame, 160, function(self, level)
     for _, option in ipairs(auraUnitValues) do
       local info = UIDropDownMenu_CreateInfo()
@@ -1457,8 +1465,8 @@ function Panel:Create(parent)
   end)
   frame.auraUnitDropDown:SetPoint("TOPLEFT", frame.auraUnitLabel, "BOTTOMLEFT", -14, -4)
 
-  frame.auraRangeLabel = Frames.CreateLabel(frame, "Group Range", "GameFontNormal")
-  frame.auraRangeLabel:SetPoint("TOPLEFT", frame.auraUnitDropDown, "BOTTOMLEFT", 14, -10)
+  frame.auraRangeLabel = Frames.CreateLabel(frame, "Range", "GameFontNormal")
+  frame.auraRangeLabel:SetPoint("TOPLEFT", frame.auraUnitLabel, "TOPLEFT", 336, 0)
   frame.auraRangeDropDown = Frames.CreateDropdown(frame, 160, function(self, level)
     for _, option in ipairs(auraGroupRangeValues) do
       local info = UIDropDownMenu_CreateInfo()
@@ -1474,7 +1482,7 @@ function Panel:Create(parent)
   frame.auraRangeDropDown:SetPoint("TOPLEFT", frame.auraRangeLabel, "BOTTOMLEFT", -14, -4)
 
   frame.auraAliveOnlyCheck = Frames.CreateCheckbox(frame, "Alive Only")
-  frame.auraAliveOnlyCheck:SetPoint("TOPLEFT", frame.auraRangeDropDown, "BOTTOMLEFT", 14, -10)
+  frame.auraAliveOnlyCheck:SetPoint("TOPLEFT", frame.auraUnitDropDown, "BOTTOMLEFT", 14, -10)
 
   frame.auraCastByMeCheck = Frames.CreateCheckbox(frame, "Cast By Me")
   frame.auraCastByMeCheck:SetPoint("TOPLEFT", frame.auraAliveOnlyCheck, "TOPRIGHT", 120, 0)
@@ -1482,6 +1490,11 @@ function Panel:Create(parent)
   frame.auraIgnoreNPCsCheck = Frames.CreateCheckbox(frame, "Ignore NPCs")
   frame.auraIgnoreNPCsCheck:SetPoint("TOPLEFT", frame.auraAliveOnlyCheck, "BOTTOMLEFT", 0, -6)
 
+  frame.ruleSummary = Frames.CreateLabel(frame, "", "GameFontHighlightSmall")
+  frame.ruleSummary:SetPoint("TOPLEFT", frame.auraIgnoreNPCsCheck, "BOTTOMLEFT", 0, -12)
+  frame.ruleSummary:SetWidth(486)
+  frame.ruleSummary:SetJustifyH("LEFT")
+  Theme.SetText(frame.ruleSummary, "textSecondary")
   frame.nameplateFilterBox = CreateFrame("Frame", nil, frame, "BackdropTemplate")
   frame.nameplateFilterBox:SetPoint("TOPLEFT", 16, -20)
   frame.nameplateFilterBox:SetSize(710, 330)
@@ -1559,13 +1572,14 @@ function Panel:Create(parent)
   frame.cooldownMatchDropDown = Frames.CreateDropdown(frame, 170)
   frame.cooldownMatchDropDown:SetPoint("TOPLEFT", frame.cooldownMatchLabel, "BOTTOMLEFT", -14, -4)
 
-  frame.manualCooldownLabel = Frames.CreateLabel(frame, "Manual Cooldown Seconds", "GameFontNormal")
+  frame.manualCooldownLabel = Frames.CreateLabel(frame, "Manual cooldown (seconds)", "GameFontNormal")
   frame.manualCooldownLabel:SetPoint("TOPLEFT", frame.cooldownMatchDropDown, "BOTTOMLEFT", 14, -10)
-  frame.manualCooldownInput = Frames.CreateInput(frame, 120, 24)
+  frame.manualCooldownInput = Frames.CreateInput(frame, 92, 24)
   frame.manualCooldownInput:SetPoint("TOPLEFT", frame.manualCooldownLabel, "BOTTOMLEFT", 0, -6)
-  frame.manualCooldownHint = Frames.CreateLabel(frame, "Optional fallback for spells whose cooldown API is restricted. Used when learned from cast.", "GameFontDisableSmall")
+  frame.manualCooldownHint = Frames.CreateLabel(frame, "Use a fallback after casting if timing is restricted. Set to 0 to disable.", "GameFontDisableSmall")
   frame.manualCooldownHint:SetPoint("TOPLEFT", frame.manualCooldownInput, "BOTTOMLEFT", 0, -6)
-  frame.manualCooldownHint:SetWidth(320)
+  frame.manualCooldownHint:SetWidth(470)
+  frame.manualCooldownHint:SetJustifyH("LEFT")
 
   frame.chatChannelLabel = Frames.CreateLabel(frame, "Chat Channels", "GameFontNormal")
   frame.chatChannelLabel:SetPoint("TOPLEFT", frame.resolvedLabel, "BOTTOMLEFT", 0, -10)
@@ -1588,11 +1602,11 @@ function Panel:Create(parent)
   frame.chatChannelHint:SetWidth(420)
   frame.chatSourceLabel = Frames.CreateLabel(frame, "From Player (optional)", "GameFontNormal")
   frame.chatSourceLabel:SetPoint("TOPLEFT", frame.chatChannelHint, "BOTTOMLEFT", 0, -10)
-  frame.chatSourceInput = Frames.CreateInput(frame, 180, 24)
+  frame.chatSourceInput = Frames.CreateInput(frame, 166, 24)
   frame.chatSourceInput:SetPoint("TOPLEFT", frame.chatSourceLabel, "BOTTOMLEFT", 0, -6)
   frame.chatDurationLabel = Frames.CreateLabel(frame, "Display Seconds", "GameFontNormal")
   frame.chatDurationLabel:SetPoint("TOPLEFT", frame.chatSourceInput, "BOTTOMLEFT", 0, -10)
-  frame.chatDurationInput = Frames.CreateInput(frame, 90, 24)
+  frame.chatDurationInput = Frames.CreateInput(frame, 74, 24)
   frame.chatDurationInput:SetPoint("TOPLEFT", frame.chatDurationLabel, "BOTTOMLEFT", 0, -6)
   frame.chatHint = Frames.CreateLabel(frame, "Use comma-separated phrases in the match box. Sender matching accepts short or full player names.", "GameFontDisableSmall")
   frame.chatHint:SetPoint("TOPLEFT", frame.chatDurationInput, "BOTTOMLEFT", 0, -6)
@@ -1610,6 +1624,9 @@ function Panel:Create(parent)
   Frames.StylePrimaryButton(frame.saveButton)
   frame.saveButton:Hide()
 
+  host:HookScript("OnSizeChanged", function()
+    if frame.inlineHeight then frame:SetHeight(frame.inlineHeight) end
+  end)
   self.host = host
   self.scroll = scroll
   self.frame = frame
@@ -1845,8 +1862,15 @@ end
 
 function Panel:Refresh(aura)
   self.suppressUpdates = true
+  ns.ui.Inline:RestoreTrigger(self.frame)
+  if self.frame.displayedId ~= aura.id or self.frame.displayedTrigger ~= ns.db.ui.selectedTriggerIndex then
+    self.frame.displayedTrigger = ns.db.ui.selectedTriggerIndex
+    self.frame.displayedId = aura.id
+    self.scroll:SetVerticalScroll(0)
+  end
   local triggers = EnsureAuraTriggers(aura)
   local trigger, triggerIndex = self:GetSelectedTrigger(aura)
+  local resolvedSpell
   local isNameplateAura = aura.kind == "icon"
     and #triggers == 1
     and trigger.type == "aura"
@@ -1883,7 +1907,7 @@ function Panel:Refresh(aura)
       self.frame.resolvedLabel:SetText(
         "|cff88ff88Native hostile NPC buff display.|r Filters selected below are combined with AND.")
     else
-      self.frame.argLabel:SetText("Aura Name or Spell IDs")
+      self.frame.argLabel:SetText("Spell or ID")
       local inputTokens = BuildAuraInputTokens(trigger)
       local resolvedTokens = BuildAuraResolvedTokens(trigger)
       self.frame.argInput:SetText(table.concat(inputTokens, ", "))
@@ -1895,7 +1919,7 @@ function Panel:Refresh(aura)
       end
     end
   elseif trigger.type == "spell_cooldown" or trigger.type == "cast" or trigger.type == "spell_cast_event" then
-    self.frame.argLabel:SetText(trigger.type == "cast" and "Spell Name or IDs (optional)" or "Spell Name or IDs")
+    self.frame.argLabel:SetText(trigger.type == "cast" and "Spell or ID (optional)" or "Spell or ID")
     local spellIDs = GetTriggerSpellIDs(trigger)
     local idTokens = {}
     for _, spellId in ipairs(spellIDs) do
@@ -1905,7 +1929,8 @@ function Panel:Refresh(aura)
     if #spellIDs > 0 then
       local resolvedNames = {}
       for _, spellId in ipairs(spellIDs) do
-        local spellName = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellId)
+        local spellName = C_Spell and C_Spell.GetSpellName and ns.SafeValues:String(C_Spell.GetSpellName(spellId))
+        if #spellIDs == 1 then resolvedSpell = spellName else resolvedSpell = "a tracked spell" end
         resolvedNames[#resolvedNames + 1] = string.format("%s (%d)", spellName or "Spell", spellId)
       end
       local label = trigger.type == "spell_cast_event" and "|cff88ff88Player cast event:|r %s" or "|cff88ff88Resolved:|r %s"
@@ -1987,6 +2012,9 @@ function Panel:Refresh(aura)
   self.frame.auraListFilterHint:SetShown(isAuraList)
   self.frame.auraListHideBlizzardBuffsCheck:SetShown(showHideBlizzardBuffs)
   self.frame.auraListHideBlizzardDebuffsCheck:SetShown(showHideBlizzardDebuffs)
+  local showResult = not usesDedicatedTriggerEditor and not isChat and not isAuraList
+  self.frame.ruleSummary:SetShown(showResult)
+  if showResult then self.frame.ruleSummary:SetText(ns.ui.Inline:Result(aura, trigger, resolvedSpell)) end
   self.frame.auraTypeLabel:SetShown(isAura and not isNameplateAura)
   self.frame.auraTypeDropDown:SetShown(isAura and not isNameplateAura)
   self.frame.auraFilterLabel:SetShown(isAura and not isNameplateAura)
@@ -2161,7 +2189,7 @@ function Panel:Refresh(aura)
       local mapped = {}
       local unresolved = {}
       for _, spellId in ipairs(spellIDs) do
-        local spellName = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellId) or "Spell"
+        local spellName = C_Spell and C_Spell.GetSpellName and ns.SafeValues:String(C_Spell.GetSpellName(spellId)) or "Spell"
         local cooldownID = ns.CooldownManager:FindCooldownIDForSpellID(spellId)
         unresolved[#unresolved + 1] = string.format("%s (%d)", spellName, spellId)
         if cooldownID then
@@ -2175,6 +2203,9 @@ function Panel:Refresh(aura)
   end
   if ns.ui and ns.ui.MainWindow and ns.ui.MainWindow.frame and ns.ui.MainWindow.frame.triggerDebugCheck then
     ns.ui.MainWindow.frame.triggerDebugCheck:SetChecked(trigger.debug == true)
+  end
+  if not usesDedicatedTriggerEditor then
+    ns.ui.Inline:LayoutTrigger(self.frame, aura, trigger, triggerIndex)
   end
   self.suppressUpdates = false
 end

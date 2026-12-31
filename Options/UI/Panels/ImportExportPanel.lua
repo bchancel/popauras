@@ -122,9 +122,10 @@ function Panel:Create(parent)
     local importName = preview.name ~= "" and preview.name or "PopAuras package"
     Frames.ShowConfirmation({
       title = "Confirm Import",
-      message = string.format("Are you sure you want to import \"%s\"?", importName),
-      acceptText = "Yes",
-      cancelText = "No",
+      message = string.format("%s\n%d additions, including %d copied IDs. %d matching names.\nExisting auras replaced: 0.",
+        importName, preview.count, preview.conflicts, preview.sameName),
+      acceptText = "Import",
+      cancelText = "Cancel",
       acceptStyle = "success",
       cancelStyle = "danger",
       onAccept = function()

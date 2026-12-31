@@ -55,12 +55,12 @@ Dark-only. Neutrals carry a slight blue-green bias toward the accent.
 
 ## Layout
 
-- **Sidebar** (fixed width): brand mark (accent ring with a short monogram),
+- **Sidebar** (296 units, opens from Auras below 1060 window width): brand mark (accent ring with a short monogram),
   filter box, the item list, and one compact row of global actions at the
   bottom with the status and version line below it.
-- **Header**: title, one-line subtitle, a soft accent gradient fading from the
-  top-left, small icon tools at the top right (with tooltips), and the live
-  preview box on the right.
+- **Header**: title, one-line subtitle or parent link, soft accent gradient and
+  a single row of tools at the right. The minimum size is 820 x 500.
+  Display grid rows use 38 units.
 - **Tabs**: plain text labels on the header's bottom edge; the active tab gets a
   2px accent underline. A settings search box sits at the right end of the tab
   row.
@@ -120,3 +120,36 @@ The tokens live in `Util/Theme.lua` (`Theme.colors`, `Theme.typography`,
 switch and scrollbar styling). Builders for chips, pills, icon buttons and
 popovers are in `Options/EditorDesign.lua`, and the glyph textures are in
 `Options/Media/Icons/` (see its README).
+
+## Editor tools
+
+The sliders icon opens Editor tools for samples, duplicate checks, size locking,
+resets and undo. The pulse toggles trigger debugging, play toggles the in-world
+aura preview and the cross closes the editor. Draw these glyphs, the preview
+chevron and the Add New Trigger plus with 1.8-unit strokes in 30-unit targets.
+Use quiet backgrounds, accent for enabled states and hover tooltips.
+
+## Inline editor previews
+
+Display owns a single collapsible 64-unit sample below the tabs. Clicking it alternates between Active and Inactive. Use the saved
+texture, label, icon and countdown. The chevron collapses it to a 30-unit heading
+with Arrange. A shared icon and raid-frame aura can switch destinations in place.
+Width and height share a row, followed by orientation and anchor.
+
+Trigger puts Source and the add icon in one row. Show selection, removal and
+AND/OR for multiple rules. Put resolved names under the input label and controls
+on the right. Result explains the rule. Chat uses its sample as the result.
+
+Load starts with the labeled toggle, followed by status and group navigation.
+Talent layouts follow Require Talents. General and Visibility use alternating
+38-unit bands with aligned controls.
+
+Unit frame glow opens a temporary editor from Display for icons, group tracking, chat, death alerts and existing glow rules. Other eligible auras can reach it through Tools or settings search. Keep changes in a draft until Save. Actions has no separate tab.
+
+Compact is the only layout. Default and maximum dimensions are 1064 x 590. Smaller saved sizes persist down to 820 x 500. The sidebar has a 50-unit brand strip and 36-unit rows on a 38-unit step.
+
+Trigger pairs Source with its input, aura type with unit, match with range,
+and cooldown state with manual timing. Each paired row is 38 units high.
+Resolution notes and results may span both columns. Load pairs class and
+specialization chips when a class is selected. Require Talents and Use Talent
+Layouts share a row with each hint beneath its toggle.

@@ -83,6 +83,7 @@ local function GetAlertKey(auraId, triggerIndex)
 end
 
 local function NormalizeSender(sender)
+  if ns.SafeValues:IsSecret(sender) then return nil, nil end
   local full = NormalizeLower(sender)
   local short = sender and Strings and Strings.GetSafeShortPlayerName and Strings.GetSafeShortPlayerName(sender) or nil
   short = NormalizeLower(short)
@@ -212,6 +213,10 @@ local function TriggerMatchesChat(trigger, channel, message, sender)
   return false
 end
 
+function provider:TestMessage(trigger, channel, message, sender)
+  return TriggerMatchesChat(trigger, channel, message, sender)
+end
+
 local function GetChatAuraIds()
   return ns.Registry:CollectAuraIds(function(aura)
     return ns.TriggerBase:AnyTriggerMatches(aura, "chat")
@@ -245,6 +250,7 @@ function provider:HandleEvent(event, ...)
   self:PruneAlerts()
 
   local message, sender = ...
+  if ns.SafeValues:IsSecret(message) or ns.SafeValues:IsSecret(sender) then return {} end
   local affectedAuraIds = {}
   local affectedSeen = {}
   local now = GetTime()

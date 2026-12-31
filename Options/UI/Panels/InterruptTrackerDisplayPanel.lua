@@ -323,6 +323,7 @@ function Panel:ApplyCurrent()
     return
   end
 
+  local edit = ns.ui.EditorTools:BeginEdit(aura)
   local frame = self.frame
   local interrupt = ns.Interrupts:EnsureAuraDefaults(aura)
   aura.display = aura.display or {}
@@ -400,6 +401,7 @@ function Panel:ApplyCurrent()
     end
   end
 
+  ns.ui.EditorTools:Record(edit)
   ns.runtime:RefreshAura(aura.id)
   local region = ns.runtime and ns.runtime.GetRegionByAuraId and ns.runtime:GetRegionByAuraId(aura.id) or nil
   if region and region.frame then

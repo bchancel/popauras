@@ -18,7 +18,6 @@ end
 
 local panelMap = {
   trigger = "TriggerPanel",
-  actions = "ActionsPanel",
   load = "LoadPanel",
   group = "GroupPanel",
   import_export = "ImportExportPanel",
@@ -27,7 +26,6 @@ local panelMap = {
 local tabLabels = {
   display = "Display",
   trigger = "Trigger",
-  actions = "Actions",
   load = "Load",
   group = "Group",
   import_export = "Import/Export",
@@ -123,7 +121,7 @@ local function ShouldShowTab(aura, key)
   local isGroup = aura.kind == "group" or aura.kind == "dynamic_group"
   local isInterruptTracker = aura.kind == "interrupt_tracker"
   if isGroup or isInterruptTracker then
-    if key == "trigger" or key == "actions" or key == "group" then
+    if key == "trigger" or key == "group" then
       return false
     end
     return true
@@ -174,35 +172,62 @@ local function LayoutTabs(frame, aura)
   for _, tab in ipairs(visibleTabs) do
     tab:ClearAllPoints()
     local label = tab._popAurasTabLabel or ""
-    local tabWidth = math.max(92, math.min(142, 34 + (#label * 8)))
+    local tabWidth = math.max(82, math.min(130, 26 + (#label * 8)))
     tab:SetSize(tabWidth, Theme.layout.primaryTabHeight)
     if previousVisible then
       tab:SetPoint("TOPLEFT", previousVisible, "TOPRIGHT", 4, 0)
     else
-      tab:SetPoint("TOPLEFT", Theme.layout.panelPadding, -110)
+      tab:SetPoint("TOPLEFT", Theme.layout.panelPadding, frame.tabsY or -110)
     end
     previousVisible = tab
   end
 end
 
--- The header is tall in config mode (preview + tabs + search) but collapses in
--- the New Aura picker, which has neither tabs nor a preview.
-local HEADER_FULL = { divider = -150, content = -166, glow = 149 }
-local HEADER_COMPACT = { divider = -84, content = -96, glow = 83 }
+-- Only Display owns the sample. The other tabs keep the same compact header.
+local HEADER_FULL = { divider = -98, content = -102, glow = 97, tabs = -58 }
+local HEADER_COMPACT = { divider = -66, content = -74, glow = 65 }
 
 local function ApplyHeaderMode(frame, compact)
   local metrics = compact and HEADER_COMPACT or HEADER_FULL
-  if frame._popAurasHeaderCompact == compact then
-    return
-  end
-  frame._popAurasHeaderCompact = compact
+  frame.parentLink:SetShown(frame.hasParent == true and not compact)
+  frame.editorSubtitle:SetShown(not frame.parentLink:IsShown())
+  if frame.headerMetrics == metrics then return end
+  frame.headerMetrics = metrics
+  frame.editorTitle:ClearAllPoints()
+  local titleInset = frame.narrow and 104 or Theme.layout.panelPadding
+  local titleTop = metrics == HEADER_FULL and -10 or -16
+  frame.editorTitle:SetPoint("TOPLEFT", titleInset, titleTop)
+  frame.editorTitle:SetPoint("TOPRIGHT", compact and -60 or -320, titleTop)
+  frame.tabsY = metrics.tabs
+  frame.settingsSearch:ClearAllPoints()
+  frame.settingsSearch:SetPoint("TOPRIGHT", -18, (metrics.tabs or -110) - 6)
   frame.editorDivider:ClearAllPoints()
   frame.editorDivider:SetPoint("TOPLEFT", 0, metrics.divider)
   frame.editorDivider:SetPoint("TOPRIGHT", 0, metrics.divider)
   frame.content:ClearAllPoints()
-  frame.content:SetPoint("TOPLEFT", Theme.layout.panelPadding, metrics.content)
-  frame.content:SetPoint("BOTTOMRIGHT", -18, 14)
+  frame.content:SetPoint("TOPLEFT", 8, metrics.content)
+  frame.content:SetPoint("BOTTOMRIGHT", -8, 14)
   frame.headerGlow:SetHeight(metrics.glow)
+end
+
+-- Keep the existing panel widths and move navigation over the editor on
+-- narrow windows. Opening the drawer never changes selection or panel state.
+local function LayoutSidebar(frame, width)
+  local narrow = width < SIDEBAR_WIDTH + 764
+  if frame.narrow == narrow then return end
+  frame.narrow = narrow
+  frame.sidebar:EnableMouse(narrow)
+  frame.sidebar:SetShown(not narrow)
+  frame.openList:SetShown(narrow)
+  frame.closeList:SetShown(narrow)
+  frame.editor:ClearAllPoints()
+  frame.editor:SetPoint("TOPLEFT", frame, "TOPLEFT", narrow and 1 or SIDEBAR_WIDTH + 1, -1)
+  frame.editor:SetPoint("BOTTOMRIGHT", -1, 1)
+  if frame.headerMetrics then
+    local compact = frame.headerMetrics == HEADER_COMPACT
+    frame.headerMetrics = nil
+    ApplyHeaderMode(frame, compact)
+  end
 end
 
 local function ApplyWindowDragClamp(frame)
@@ -240,18 +265,19 @@ function MainWindow:Create()
     ns.db.ui.window.x,
     ns.db.ui.window.y
   )
-  local windowWidth = math.max(1100, math.min(1700, tonumber(ns.db.ui.window.width) or 1100))
-  local windowHeight = math.max(640, math.min(1050, tonumber(ns.db.ui.window.height) or 700))
+  local windowWidth = math.max(820, math.min(1064, tonumber(ns.db.ui.window.width) or 1064))
+  local windowHeight = math.max(500, math.min(590, tonumber(ns.db.ui.window.height) or 590))
+  ns.db.ui.window.restoreWidth, ns.db.ui.window.restoreHeight = nil, nil
   ns.db.ui.window.width = windowWidth
   ns.db.ui.window.height = windowHeight
   frame:SetSize(windowWidth, windowHeight)
   frame:SetMovable(true)
   frame:SetResizable(true)
   if frame.SetResizeBounds then
-    frame:SetResizeBounds(1100, 640, 1700, 1050)
+    frame:SetResizeBounds(820, 500, 1064, 590)
   else
-    frame:SetMinResize(1100, 640)
-    frame:SetMaxResize(1700, 1050)
+    frame:SetMinResize(820, 500)
+    frame:SetMaxResize(1064, 590)
   end
   frame:EnableMouse(true)
   frame:RegisterForDrag("LeftButton")
@@ -262,8 +288,8 @@ function MainWindow:Create()
       ns.db.ui.window.width = math.floor((width or self:GetWidth()) + 0.5)
       ns.db.ui.window.height = math.floor((height or self:GetHeight()) + 0.5)
     end
-    if self.editor and ns.Registry then
-      LayoutTabs(self, ns.Registry:GetAura(ns.db.ui.selectedAuraId))
+    if self.openList then
+      LayoutSidebar(self, width)
     end
   end)
   Theme.StyleSurface(frame, "canvas", "borderStrong")
@@ -284,6 +310,8 @@ function MainWindow:Create()
   end)
   frame:Hide()
   frame:SetScript("OnHide", function(self)
+    if ns.ui.EditorTools.frame then ns.ui.EditorTools.frame:Hide() end
+    HidePanel(ns.panels.ActionsPanel)
     if self.isResizing then
       self:StopMovingOrSizing()
       self.isResizing = false
@@ -305,17 +333,24 @@ function MainWindow:Create()
   frame.sidebar:SetPoint("TOPLEFT", 1, -1)
   frame.sidebar:SetPoint("BOTTOMLEFT", 1, 1)
   frame.sidebar:SetWidth(SIDEBAR_WIDTH)
+  frame.sidebar:SetFrameLevel(frame:GetFrameLevel() + 40)
+  frame.closeList = Frames.CreateButton(frame.sidebar, "Close list", 86, 26, function()
+    frame.sidebar:Hide()
+  end)
+  frame.closeList:SetPoint("TOPRIGHT", -12, -12)
+  frame.closeList:SetFrameLevel(frame.sidebar:GetFrameLevel() + 5)
+  Theme.StyleButton(frame.closeList, "ghost")
   Theme.StyleSurface(frame.sidebar, "canvasAlt", "border")
 
   frame.header = CreateFrame("Frame", nil, frame.sidebar, "BackdropTemplate")
   frame.header:SetPoint("TOPLEFT", 1, -1)
   frame.header:SetPoint("TOPRIGHT", -1, -1)
-  frame.header:SetHeight(70)
+  frame.header:SetHeight(50)
   Theme.StyleSurface(frame.header, "transparent", "transparent")
 
   frame.brandMark = CreateFrame("Frame", nil, frame.header, "BackdropTemplate")
-  frame.brandMark:SetSize(36, 36)
-  frame.brandMark:SetPoint("LEFT", 18, 0)
+  frame.brandMark:SetSize(30, 30)
+  frame.brandMark:SetPoint("LEFT", 12, 0)
   Theme.StyleSurface(frame.brandMark, "transparent", "transparent")
   frame.brandRing = frame.brandMark:CreateTexture(nil, "ARTWORK")
   frame.brandRing:SetAllPoints()
@@ -336,18 +371,18 @@ function MainWindow:Create()
   Theme.SetText(frame.headerText, "text")
 
   frame.accent = Theme.CreateAccentLine(frame, 1, "border")
-  frame.accent:SetPoint("TOPLEFT", frame.sidebar, "TOPLEFT", 16, -70)
-  frame.accent:SetPoint("TOPRIGHT", frame.sidebar, "TOPRIGHT", -16, -70)
+  frame.accent:SetPoint("TOPLEFT", frame.sidebar, "TOPLEFT", 16, -50)
+  frame.accent:SetPoint("TOPRIGHT", frame.sidebar, "TOPRIGHT", -16, -50)
 
   -- Global actions live in one compact row at the bottom of the sidebar so the
   -- aura list gets the vertical space.
   frame.toolbar = ns.ui.Toolbar:Create(frame.sidebar)
-  frame.toolbar:SetPoint("BOTTOMLEFT", 18, 52)
-  frame.toolbar:SetPoint("BOTTOMRIGHT", -18, 52)
+  frame.toolbar:SetPoint("BOTTOMLEFT", 10, 34)
+  frame.toolbar:SetPoint("BOTTOMRIGHT", -10, 34)
 
   frame.tree = ns.ui.AuraTree:Create(frame.sidebar)
-  frame.tree:SetPoint("TOPLEFT", 18, -82)
-  frame.tree:SetPoint("BOTTOMRIGHT", -18, 90)
+  frame.tree:SetPoint("TOPLEFT", 12, -51)
+  frame.tree:SetPoint("BOTTOMRIGHT", -12, 65)
   frame.tree:SetFrameStrata("FULLSCREEN_DIALOG")
   frame.tree:SetFrameLevel(frame:GetFrameLevel() + 60)
 
@@ -384,17 +419,11 @@ function MainWindow:Create()
     frame.headerGlow:SetVertexColor(glowColor[1], glowColor[2], glowColor[3], 0.04)
   end
 
-  frame.closeButton = Frames.CreateButton(frame.editor, "x", 28, 28, function()
-    frame:Hide()
-  end)
-  frame.closeButton:SetPoint("TOPRIGHT", -16, -14)
-  Theme.StyleButton(frame.closeButton, "ghost")
-  Theme.ApplyTypography(frame.closeButton:GetFontString(), "glyph", "")
-
-  -- Header tools are quiet icon toggles (eye = preview, bug = debug) with
-  -- tooltips, instead of labelled switches crowding the title row.
-  frame.previewAnimateCheck = Frames.CreateIconToggle(frame.editor, "UiEye", "Preview Animation",
-    "Plays this aura in the world as if it were active, so you can position and style it.")
+  frame.closeButton = Frames.CreateEditorIcon(frame.editor, "close", "Close editor")
+  frame.closeButton:SetScript("OnClick", function() frame:Hide() end)
+  frame.closeButton:SetPoint("TOPRIGHT", -12, -12)
+  frame.previewAnimateCheck = Frames.CreateEditorIcon(frame.editor, "play", "Preview animation",
+    "Play this aura in the game world to check its placement. Click again to stop.", true)
   frame.previewAnimateCheck:SetPoint("RIGHT", frame.closeButton, "LEFT", -10, 0)
   frame.previewAnimateCheck:SetScript("OnClick", function(selfCheck)
     local aura = ns.Registry:GetAura(ns.db.ui.selectedAuraId)
@@ -414,8 +443,8 @@ function MainWindow:Create()
     end
   end)
 
-  frame.triggerDebugCheck = Frames.CreateIconToggle(frame.editor, "UiBug", "Debug Trigger",
-    "Turns on trigger diagnostics for the selected trigger of this aura.")
+  frame.triggerDebugCheck = Frames.CreateEditorIcon(frame.editor, "pulse", "Debug trigger",
+    "Turns on trigger diagnostics for the selected trigger of this aura.", true)
   frame.triggerDebugCheck:SetPoint("RIGHT", frame.previewAnimateCheck, "LEFT", -6, 0)
   frame.triggerDebugCheck:SetScript("OnClick", function(selfCheck)
     local aura = ns.Registry:GetAura(ns.db.ui.selectedAuraId)
@@ -511,13 +540,30 @@ function MainWindow:Create()
   frame.editorDivider:SetPoint("TOPLEFT", 0, -150)
   frame.editorDivider:SetPoint("TOPRIGHT", 0, -150)
 
-  -- Live sample of the selected aura, built only from its saved settings.
-  frame.headerPreview = ns.ui.HeaderPreview:Create(frame.editor)
-  frame.headerPreview:SetPoint("TOPRIGHT", -16, -48)
-  frame.editorTitle:SetPoint("RIGHT", frame.headerPreview, "LEFT", -16, 0)
+  frame.toolsButton = Frames.CreateEditorIcon(frame.editor, "sliders", "Editor tools",
+    "Test samples, find duplicates, lock the size ratio, reset fields, undo the last edit or configure unit frame glow.")
+  frame.toolsButton:SetScript("OnClick", function() ns.ui.EditorTools:Open() end)
+  frame.toolsButton:SetPoint("RIGHT", frame.removeFromGroupButton, "LEFT", -16, 0)
+  frame.parentLink = Frames.CreateButton(frame.editor, "", 300, 24, function()
+    MainWindow:OpenParent()
+  end)
+  Theme.StyleButton(frame.parentLink, "ghost")
+  frame.parentLink:SetPoint("TOPLEFT", frame.editorTitle, "BOTTOMLEFT", 0, -2)
+  frame.parentLink:SetPoint("TOPRIGHT", frame.editorTitle, "BOTTOMRIGHT", 0, -2)
+  frame.parentLink.Text:ClearAllPoints()
+  frame.parentLink.Text:SetPoint("LEFT")
+  frame.parentLink.Text:SetPoint("RIGHT")
+  frame.parentLink.Text:SetJustifyH("LEFT")
+  frame.parentLink.Text:SetWordWrap(false)
+  frame.openList = Frames.CreateButton(frame.editor, "Auras", 80, 26, function()
+    frame.sidebar:Show()
+  end)
+  frame.openList:SetPoint("TOPLEFT", 14, -14)
+  Theme.StyleButton(frame.openList, "ghost")
+  LayoutSidebar(frame, windowWidth)
   frame.editorTitle:SetJustifyH("LEFT")
   frame.editorTitle:SetWordWrap(false)
-  frame.editorSubtitle:SetPoint("RIGHT", frame.headerPreview, "LEFT", -16, 0)
+  frame.editorSubtitle:SetPoint("TOPRIGHT", frame.editorTitle, "BOTTOMRIGHT", 0, -7)
   frame.editorSubtitle:SetJustifyH("LEFT")
   frame.editorSubtitle:SetWordWrap(false)
 
@@ -529,7 +575,7 @@ function MainWindow:Create()
   for _, key in ipairs(ns.Constants.TAB_KEYS) do
     local tab = Frames.CreateButton(frame.editor, tabLabels[key], 112, 38, function()
       ns.db.ui.activeTab = key
-      self:RefreshSelection()
+      self:RefreshSelection(true)
     end)
     Theme.ApplyTypography(tab:GetFontString(), "control")
     Theme.StyleTab(tab, false)
@@ -539,21 +585,21 @@ function MainWindow:Create()
 
   frame.content = CreateFrame("Frame", nil, frame.editor)
   frame.content:SetPoint("TOPLEFT", Theme.layout.panelPadding, -166)
-  frame.content:SetPoint("BOTTOMRIGHT", -18, 14)
+  frame.content:SetPoint("BOTTOMRIGHT", -8, 14)
 
   frame.sidebarFooterLine = Theme.CreateAccentLine(frame.sidebar, 1, "border")
-  frame.sidebarFooterLine:SetPoint("BOTTOMLEFT", 16, 44)
-  frame.sidebarFooterLine:SetPoint("BOTTOMRIGHT", -16, 44)
+  frame.sidebarFooterLine:SetPoint("BOTTOMLEFT", 12, 30)
+  frame.sidebarFooterLine:SetPoint("BOTTOMRIGHT", -12, 30)
 
   frame.sidebarStatus = frame.sidebar:CreateFontString(nil, "OVERLAY")
   Theme.ApplyTypography(frame.sidebarStatus, "caption")
-  frame.sidebarStatus:SetPoint("BOTTOMLEFT", 18, 16)
+  frame.sidebarStatus:SetPoint("BOTTOMLEFT", 12, 9)
   frame.sidebarStatus:SetText("0 of 0 auras loaded")
   Theme.SetText(frame.sidebarStatus, "textMuted")
 
   frame.sidebarBuild = frame.sidebar:CreateFontString(nil, "OVERLAY")
   Theme.ApplyTypography(frame.sidebarBuild, "caption")
-  frame.sidebarBuild:SetPoint("BOTTOMRIGHT", -18, 16)
+  frame.sidebarBuild:SetPoint("BOTTOMRIGHT", -12, 9)
   frame.sidebarBuild:SetText(version and ("v" .. version) or "")
   Theme.SetText(frame.sidebarBuild, "textSecondary")
 
@@ -638,7 +684,23 @@ function MainWindow:Refresh()
   self:RefreshSelection()
 end
 
-function MainWindow:RefreshSelection()
+function MainWindow:OpenParent()
+  local current = ns.Registry:GetAura(ns.db.ui.selectedAuraId)
+  if current and current.parentId and ns.Registry:GetAura(current.parentId) then
+    ns.db.ui.selectedAuraId = current.parentId
+    ns.db.ui.activeTab = "display"
+    MainWindow:RefreshSelection(true)
+  end
+end
+
+function MainWindow:RefreshList()
+  ns.ui.AuraTree:Refresh()
+  local loadedCount, totalCount = GetAuraLoadCounts()
+  self.frame.sidebarStatus:SetText(string.format("%d of %d auras loaded", loadedCount, totalCount))
+  self.frame.listReady = true
+end
+
+function MainWindow:RefreshSelection(selectionOnly)
   if not self.frame then
     return
   end
@@ -655,9 +717,11 @@ function MainWindow:RefreshSelection()
     editorMode = "new_aura"
   end
 
-  ns.ui.AuraTree:Refresh()
-  local loadedCount, totalCount = GetAuraLoadCounts()
-  self.frame.sidebarStatus:SetText(string.format("%d of %d auras loaded", loadedCount, totalCount))
+  if selectionOnly == true and self.frame.listReady then
+    ns.ui.AuraTree:RefreshHighlight()
+  else
+    self:RefreshList()
+  end
 
   local hasTrigger = editorMode ~= "new_aura"
     and aura ~= nil
@@ -684,10 +748,21 @@ function MainWindow:RefreshSelection()
     Theme.StyleDropdown(self.frame.addToGroupDropdown, "secondary")
   end
 
-  ApplyHeaderMode(self.frame, editorMode == "new_aura")
   local showHeaderTools = editorMode ~= "new_aura" and not isGlobalImport and aura ~= nil
-  self.frame.headerPreview:SetShown(showHeaderTools)
-  ns.ui.HeaderPreview:SetAura(showHeaderTools and aura or nil)
+  local tools = ns.ui.EditorTools
+  if tools.frame then tools.frame:Hide() end
+  if tools.selectedId ~= ns.db.ui.selectedAuraId then
+    tools.selectedId = ns.db.ui.selectedAuraId
+    tools.ratio = nil
+  end
+  local parent = aura and aura.parentId and ns.Registry:GetAura(aura.parentId)
+  self.frame.hasParent = showHeaderTools and parent ~= nil
+  if parent then self.frame.parentLink:SetText("< " .. (parent.name or "Group")) end
+  self.frame.toolsButton:SetShown(showHeaderTools)
+  ApplyHeaderMode(self.frame, editorMode == "new_aura")
+  if self.frame.narrow and editorMode ~= "config" then
+    self.frame.sidebar:Hide()
+  end
   self.frame.settingsSearch:SetShown(showHeaderTools)
 
   self:HideAllPanels()
@@ -715,13 +790,14 @@ function MainWindow:RefreshSelection()
     self.frame.editorSubtitle:SetText("Paste and review a PopAuras package without tying it to a selected aura.")
   elseif aura then
     self.frame.editorTitle:SetText(aura.name or "Aura Configuration")
-    self.frame.editorSubtitle:SetText(GetAuraKindLabel(aura) .. " configuration")
+    self.frame.editorSubtitle:SetText(GetAuraKindLabel(aura) .. "  /  " .. tools:LoadReason(aura))
   else
     self.frame.editorTitle:SetText("Import & Export")
     self.frame.editorSubtitle:SetText("Move PopAuras configurations between characters and players.")
   end
   self.frame.editorDivider:Show()
 
+  if ns.db.ui.activeTab == "actions" then ns.db.ui.activeTab = "display" end
   for key, tab in pairs(self.frame.tabs) do
     if ShouldShowTab(aura, key) then
       tab:Show()

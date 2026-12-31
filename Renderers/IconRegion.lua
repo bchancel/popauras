@@ -122,15 +122,17 @@ local function ApplyCooldownAppearance(cooldown, aura)
 
   local display = aura and aura.display or {}
   local swipeColor = display.iconSwipeColor or DEFAULT_SWIPE_COLOR
+  -- Keep the cooldown available for timers when its icon is hidden.
+  local showIcon = display.icon ~= false
 
   if cooldown.SetDrawBling then
-    cooldown:SetDrawBling(display.iconCooldownBling == true)
+    cooldown:SetDrawBling(showIcon and display.iconCooldownBling == true)
   end
   if cooldown.SetDrawEdge then
-    cooldown:SetDrawEdge(display.iconCooldownEdge == true)
+    cooldown:SetDrawEdge(showIcon and display.iconCooldownEdge == true)
   end
   if cooldown.SetDrawSwipe then
-    cooldown:SetDrawSwipe(display.swipe == true)
+    cooldown:SetDrawSwipe(showIcon and display.swipe == true)
   end
   if cooldown.SetReverse then
     cooldown:SetReverse(display.reverse == true)

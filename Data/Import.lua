@@ -107,9 +107,21 @@ function Import:Preview(text)
     return nil, err
   end
 
-  local count = 0
-  for _ in pairs(payload.auras or {}) do
-    count = count + 1
+  local count, conflicts, sameName = 0, 0, 0
+  local names, ids = {}, {}
+  for _, existing in pairs(ns.Registry:GetAuras()) do
+    names[existing.name or ""] = true
+  end
+  for _, key in ipairs(payload.order or {}) do
+    local aura = payload.auras and payload.auras[key]
+    if aura then
+      local id = aura.id or key
+      if ids[id] then return nil, "Duplicate aura ID in package" end
+      ids[id] = true
+      count = count + 1
+      if ns.Registry:GetAura(id) then conflicts = conflicts + 1 end
+      if names[aura.name] then sameName = sameName + 1 end
+    end
   end
 
   local primaryAura
@@ -122,6 +134,8 @@ function Import:Preview(text)
 
   return {
     count = count,
+    conflicts = conflicts,
+    sameName = sameName,
     name = primaryAura and tostring(primaryAura.name or "") or "",
     version = payload.version or 0,
     exportedAt = payload.exportedAt or 0,
@@ -142,16 +156,19 @@ function Import:Apply(text, replace)
   end
 
   local importedOrder = {}
-  local idMap = {}
+  local idMap, reserved = {}, {}
 
   for _, originalId in ipairs(payload.order or {}) do
     local aura = payload.auras and payload.auras[originalId]
     if aura then
       aura = Tables.DeepCopy(aura)
       local newId = aura.id or originalId
-      if ns.Registry:GetAura(newId) then
-        newId = string.format("%s_copy_%d", newId, math.random(1000, 9999))
+      local suffix = 1
+      while ns.Registry:GetAura(newId) or reserved[newId] do
+        newId = string.format("%s_copy_%d", aura.id or originalId, suffix)
+        suffix = suffix + 1
       end
+      reserved[newId] = true
       idMap[originalId] = newId
       aura.id = newId
       importedOrder[#importedOrder + 1] = aura

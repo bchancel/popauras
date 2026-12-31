@@ -482,6 +482,67 @@ local function ShowIconTooltip(owner, title, body)
   GameTooltip:Show()
 end
 
+-- Small line icons share the same stroke and hit area at every UI scale.
+local editorGlyphs = {
+  close = { {-5,5,5,-5}, {-5,-5,5,5} },
+  add = { {-6,0,6,0}, {0,-6,0,6} },
+  collapse = { {-6,-3,0,3}, {0,3,6,-3} },
+  expand = { {-6,3,0,-3}, {0,-3,6,3} },
+  play = { {-4,7,7,0}, {7,0,-4,-7}, {-4,-7,-4,7} },
+  pulse = { {-8,0,-4,0}, {-4,0,-1,7}, {-1,7,2,-6}, {2,-6,5,0}, {5,0,8,0} },
+  sliders = { {-7,4,-4,4}, {-1,4,7,4}, {-3,6,-3,2}, {-7,-4,1,-4}, {4,-4,7,-4}, {3,-2,3,-6} },
+}
+
+local function PaintGlyph(button)
+  local active = button.GetChecked and button:GetChecked()
+  local hover = button._popAurasHovered
+  local color = (active or button.glyph == "add") and "accentBright" or (hover and "text" or "textSecondary")
+  Theme.SetBackdrop(button, active and "accentSoft" or (hover and "surfaceHover" or "transparent"), "transparent")
+  local c = Theme.GetColor(color)
+  for _, line in ipairs(button.lines) do line:SetColorTexture(c[1], c[2], c[3], 1) end
+end
+
+function Frames.SetEditorGlyph(button, key, title)
+  button.glyph, button.tip = key, title
+  local strokes = editorGlyphs[key]
+  for i, points in ipairs(strokes) do
+    local line = button.lines[i]
+    if not line then
+      line = button:CreateLine(nil, "ARTWORK")
+      line:SetColorTexture(1, 1, 1, 1)
+      line:SetThickness(1.8)
+      button.lines[i] = line
+    end
+    line:SetStartPoint("CENTER", button, points[1], points[2])
+    line:SetEndPoint("CENTER", button, points[3], points[4])
+    line:Show()
+  end
+  for i = #strokes + 1, #button.lines do button.lines[i]:Hide() end
+  PaintGlyph(button)
+end
+
+function Frames.CreateEditorIcon(parent, key, title, body, toggle)
+  local button = CreateFrame(toggle and "CheckButton" or "Button", nil, parent, "BackdropTemplate")
+  button:SetSize(30, 30)
+  button.lines = {}
+  Frames.SetEditorGlyph(button, key, title)
+  button:SetScript("OnEnter", function(self)
+    self._popAurasHovered = true
+    PaintGlyph(self)
+    ShowIconTooltip(self, self.tip, body)
+  end)
+  button:SetScript("OnLeave", function(self)
+    self._popAurasHovered = nil
+    PaintGlyph(self)
+    GameTooltip:Hide()
+  end)
+  if toggle then
+    button:HookScript("PostClick", PaintGlyph)
+    hooksecurefunc(button, "SetChecked", PaintGlyph)
+  end
+  return button
+end
+
 local function ApplyIconButtonState(button)
   local hovered = button._popAurasHovered == true
   local active = button.GetChecked and button:GetChecked() and true or false

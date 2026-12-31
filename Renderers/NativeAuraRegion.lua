@@ -250,7 +250,7 @@ function Region:StyleFallback(aura, isPreview, state)
     display.stacksAnchor, display.stacksOffsetX, display.stacksOffsetY)
   Frames.ConfigureBarTextBounds(fallback.nameText, fallback.timerText, fallback.presentation,
     display, fallbackWidth, display.orientation or "HORIZONTAL")
-  local showSwipe = display.swipe == true and (aura.kind == "icon" or display.icon ~= false)
+  local showSwipe = display.swipe == true and display.icon ~= false
   fallback.cooldown:SetDrawSwipe(showSwipe)
   fallback.cooldown:SetDrawEdge(showSwipe and display.iconCooldownEdge == true)
   fallback.cooldown:SetDrawBling(showSwipe and display.iconCooldownBling == true)
@@ -710,7 +710,7 @@ function Region:StyleButton(aura)
   ApplyRotation(button.countText, display.stacksRotation)
   if button.icon.SetDesaturated then button.icon:SetDesaturated(display.desaturate == true) end
 
-  local showIconCooldown = display.swipe == true and (aura.kind == "icon" or display.icon ~= false)
+  local showIconCooldown = display.swipe == true and display.icon ~= false
   if button.cooldown.SetDrawSwipe then button.cooldown:SetDrawSwipe(showIconCooldown) end
   if button.cooldown.SetDrawEdge then button.cooldown:SetDrawEdge(showIconCooldown and display.iconCooldownEdge == true) end
   if button.cooldown.SetDrawBling then button.cooldown:SetDrawBling(showIconCooldown and display.iconCooldownBling == true) end
